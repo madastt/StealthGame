@@ -3,6 +3,7 @@ package org.madast;
 import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
 
 public class Guard {
 
@@ -29,6 +30,11 @@ public class Guard {
     private double visionDirection;
     private boolean turning = false;
 
+    // Animacja klatek chodu
+    private int frameIndex = 0;
+    private double animTimer = 0.0;
+    private static final double FRAME_DURATION = 0.16;
+
     public Guard(int startX, int startY, int endX, int endY) {
         this.startX = startX;
         this.startY = startY;
@@ -50,6 +56,8 @@ public class Guard {
 
     public void update(double step) {
         if (turning) {
+            frameIndex = 0;
+            animTimer = 0.0;
             double rotStep = ROTATION_SPEED * step;
             double targetAngle = movingToEnd ? forwardAngle : backwardAngle;
             double difference = normalizeAngle(targetAngle - visionDirection);
@@ -61,6 +69,13 @@ public class Guard {
                 visionDirection = normalizeAngle(visionDirection + Math.signum(difference) * rotStep);
             }
             return;
+        }
+
+        double dt = step / 60.0;
+        animTimer += dt;
+        if (animTimer >= FRAME_DURATION) {
+            animTimer -= FRAME_DURATION;
+            frameIndex = (frameIndex + 1) % SpriteManager.WALK_FRAME_COUNT;
         }
 
         double moveStep = SPEED * step;
@@ -78,6 +93,18 @@ public class Guard {
         } else {
             x += (dx / dist) * moveStep;
             y += (dy / dist) * moveStep;
+        }
+    }
+
+    private Direction getFacingDirection() {
+        if (visionDirection >= -45.0 && visionDirection < 45.0) {
+            return Direction.RIGHT;
+        } else if (visionDirection >= 45.0 && visionDirection < 135.0) {
+            return Direction.DOWN;
+        } else if (visionDirection >= -135.0 && visionDirection < -45.0) {
+            return Direction.UP;
+        } else {
+            return Direction.LEFT;
         }
     }
 
@@ -181,15 +208,15 @@ public class Guard {
         );
     }
 
-    public void draw(Graphics2D g2d) {
+    public void draw(Graphics2D g2d, SpriteManager sprites) {
         int ix = (int) Math.round(x);
         int iy = (int) Math.round(y);
+        int drawSize = 40;
+        int offsetX = (size - drawSize) / 2;
+        int offsetY = (size - drawSize) / 2 - 2;
 
-        g2d.setColor(Color.RED);
-        g2d.fillRect(ix, iy, size, size);
-
-        g2d.setColor(Color.DARK_GRAY);
-        g2d.drawRect(ix, iy, size, size);
+        BufferedImage frame = sprites.getGuardFrame(getFacingDirection(), frameIndex);
+        g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
     }
 
     public boolean checkCollision(Player player) {

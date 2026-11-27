@@ -6,14 +6,19 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
 public class GamePanel extends JComponent implements ActionListener, KeyListener {
+    private final SpriteManager sprites = new SpriteManager();
     private final Player player = new Player(64, 64);
     private final List<Guard> guards = new ArrayList<>();
 
     private long lastFrameTime = System.nanoTime();
+    private double worldAnimTime = 0.0;
+    private int bgAnimFrame = 0;
 
     private boolean upPressed, downPressed, leftPressed, rightPressed;
     private boolean gameOver = false;
@@ -143,23 +148,25 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.translate(offsetX, offsetY);
         g2d.scale(scale, scale);
 
-        // Podłoga
+        // Podłoga i animowane kafelki tła (kratki z mrugającą diodą)
         for (int row = 0; row < currentMap.length; row++) {
             for (int col = 0; col < currentMap[0].length; col++) {
                 if (currentMap[row][col] == 0) {
-                    g2d.setColor(Color.DARK_GRAY);
-                    g2d.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                    boolean isVentTile = ((row + col) % 5 == 0);
+                    BufferedImage tileImg = isVentTile
+                            ? sprites.getFloorVentFrame(bgAnimFrame)
+                            : sprites.getFloorTile();
+                    g2d.drawImage(tileImg, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
                 }
             }
         }
 
-        // Wyjście z mapy (w pokoju [1, 1])
+        // Wyjście z mapy (animowane po odblokowaniu, w pokoju [1, 1])
         if (roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y) {
-            g2d.setColor(hasItem ? new Color(40, 180, 70) : new Color(110, 90, 40));
-            g2d.fillRect(exitRect.x, exitRect.y, exitRect.width, exitRect.height);
-            g2d.setColor(Color.WHITE);
-            g2d.setFont(new Font("Arial", Font.BOLD, 14));
-            g2d.drawString(hasItem ? "EXIT" : "LOCK", exitRect.x + 14, exitRect.y + 37);
+            BufferedImage exitImg = hasItem
+                    ? sprites.getExitOpenFrame(bgAnimFrame)
+                    : sprites.getExitLockedTile();
+            g2d.drawImage(exitImg, exitRect.x, exitRect.y, exitRect.width, exitRect.height, null);
         }
 
         // Pola widzenia strażników
@@ -167,36 +174,25 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             guard.drawVision(g2d, currentMap, TILE_SIZE);
         }
 
-        // Ściany na wierzchu stożków widzenia
+        // Ściany z tilesetu na wierzchu stożków widzenia
         for (int row = 0; row < currentMap.length; row++) {
             for (int col = 0; col < currentMap[0].length; col++) {
-                int tileX = col * TILE_SIZE;
-                int tileY = row * TILE_SIZE;
                 if (currentMap[row][col] == 1) {
-                    g2d.setColor(Color.GRAY);
-                    g2d.fillRect(tileX, tileY, TILE_SIZE, TILE_SIZE);
-                    g2d.setColor(Color.DARK_GRAY);
-                    g2d.drawRect(tileX, tileY, TILE_SIZE, TILE_SIZE);
-                } else {
-                    g2d.setColor(Color.BLACK);
-                    g2d.drawRect(tileX, tileY, TILE_SIZE, TILE_SIZE);
+                    g2d.drawImage(sprites.getWallTile(), col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
                 }
             }
         }
 
-        // Przedmiot do zdobycia (w pokoju [1, 0])
+        // Przedmiot do zdobycia (animacja skali i orientacji przez AffineTransform, w pokoju [1, 0])
         if (!hasItem && roomX == ITEM_ROOM_X && roomY == ITEM_ROOM_Y) {
-            g2d.setColor(Color.YELLOW);
-            g2d.fillOval(itemRect.x, itemRect.y, itemRect.width, itemRect.height);
-            g2d.setColor(Color.ORANGE);
-            g2d.drawOval(itemRect.x, itemRect.y, itemRect.width, itemRect.height);
+            drawAnimatedItem(g2d);
         }
 
-        // Strażnicy i gracz
+        // Strażnicy i gracz (sprite sheety 4 kierunki + klatki chodu)
         for (Guard guard : guards) {
-            guard.draw(g2d);
+            guard.draw(g2d, sprites);
         }
-        player.draw(g2d);
+        player.draw(g2d, sprites);
 
         // HUD u góry planszy
         drawHud(g2d, mapWidth);
@@ -221,6 +217,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
+        // Aktualizacja czasu animacji tła, wyjścia i przedmiotu
+        worldAnimTime += dt;
+        bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
+
         // Ruch gracza (ze znormalizowaną prędkością po skosie)
         double dx = 0;
         double dy = 0;
@@ -244,6 +244,8 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (canMoveTo(nextX, player.getY())) {
             player.setX(nextX);
         }
+
+        player.updateAnimation(dx, dy, dt);
 
         int mapPixelWidth = currentMap[0].length * TILE_SIZE;
         int mapPixelHeight = currentMap.length * TILE_SIZE;
@@ -353,14 +355,30 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         leftPressed = false;
         rightPressed = false;
 
-        player.setX(64);
-        player.setY(64);
+        player.resetState(64, 64);
         roomX = 0;
         roomY = 0;
         currentMap = worldMaps[roomY][roomX];
         spawnGuards();
         lastFrameTime = System.nanoTime();
         repaint();
+    }
+
+    private void drawAnimatedItem(Graphics2D g2d) {
+        BufferedImage itemImg = sprites.getItemSprite();
+        double centerX = itemRect.getCenterX();
+        double centerY = itemRect.getCenterY();
+
+        // Dynamiczna zmiana skali i orientacji (rotacji) przez AffineTransform
+        double pulseScale = 1.15 + 0.15 * Math.sin(worldAnimTime * 4.5);
+        double tiltAngle = 0.18 * Math.sin(worldAnimTime * 3.0);
+
+        AffineTransform saved = g2d.getTransform();
+        g2d.translate(centerX, centerY);
+        g2d.rotate(tiltAngle);
+        g2d.scale(pulseScale, pulseScale);
+        g2d.drawImage(itemImg, -itemRect.width / 2, -itemRect.height / 2, itemRect.width, itemRect.height, null);
+        g2d.setTransform(saved);
     }
 
     private void drawHud(Graphics2D g2d, int mapWidth) {
