@@ -35,6 +35,12 @@ public class Guard {
     private double animTimer = 0.0;
     private static final double FRAME_DURATION = 0.16;
 
+    // Reakcja na odwrócenie uwagi (kamyk rzucony myszką)
+    private double alertTimer = 0.0;
+    private double alertAngle = 0.0;
+    private static final double HEARING_RANGE = 260.0;
+    private static final double ALERT_DURATION = 3.0;
+
     public Guard(int startX, int startY, int endX, int endY) {
         this.startX = startX;
         this.startY = startY;
@@ -54,7 +60,47 @@ public class Guard {
         return angle;
     }
 
+    /**
+     * Jeśli dźwięk kamyka padł w zasięgu słuchu strażnika, strażnik zatrzymuje się
+     * i odwraca wzrok w stronę źródła hałasu.
+     */
+    public boolean hearSound(double soundX, double soundY) {
+        double guardX = x + size / 2.0;
+        double guardY = y + size / 2.0;
+        double dist = Math.hypot(soundX - guardX, soundY - guardY);
+
+        if (dist <= HEARING_RANGE) {
+            alertAngle = normalizeAngle(Math.toDegrees(Math.atan2(soundY - guardY, soundX - guardX)));
+            alertTimer = ALERT_DURATION;
+            return true;
+        }
+        return false;
+    }
+
     public void update(double step) {
+        double dt = step / 60.0;
+
+        // Jeśli strażnik usłyszał kamyk, zatrzymuje się i patrzy w stronę dźwięku
+        if (alertTimer > 0.0) {
+            alertTimer -= dt;
+            frameIndex = 0;
+            animTimer = 0.0;
+
+            double rotStep = ROTATION_SPEED * 1.5 * step;
+            double diff = normalizeAngle(alertAngle - visionDirection);
+            if (Math.abs(diff) <= rotStep) {
+                visionDirection = alertAngle;
+            } else {
+                visionDirection = normalizeAngle(visionDirection + Math.signum(diff) * rotStep);
+            }
+
+            if (alertTimer <= 0.0) {
+                alertTimer = 0.0;
+                turning = true; // płynny powrót do kierunku patrolu
+            }
+            return;
+        }
+
         if (turning) {
             frameIndex = 0;
             animTimer = 0.0;
@@ -71,7 +117,6 @@ public class Guard {
             return;
         }
 
-        double dt = step / 60.0;
         animTimer += dt;
         if (animTimer >= FRAME_DURATION) {
             animTimer -= FRAME_DURATION;
@@ -217,6 +262,15 @@ public class Guard {
 
         BufferedImage frame = sprites.getGuardFrame(getFacingDirection(), frameIndex);
         g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
+
+        // Znacznik '?' nad głową strażnika, gdy bada źródło dźwięku
+        if (alertTimer > 0.0) {
+            g2d.setFont(new Font("Arial", Font.BOLD, 18));
+            g2d.setColor(Color.BLACK);
+            g2d.drawString("?", ix + size / 2 - 4, iy - 7);
+            g2d.setColor(Color.YELLOW);
+            g2d.drawString("?", ix + size / 2 - 5, iy - 8);
+        }
     }
 
     public boolean checkCollision(Player player) {

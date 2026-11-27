@@ -6,12 +6,15 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseListener;
+import java.awt.event.MouseMotionListener;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
-public class GamePanel extends JComponent implements ActionListener, KeyListener {
+public class GamePanel extends JComponent implements ActionListener, KeyListener, MouseListener, MouseMotionListener {
     private final SpriteManager sprites = new SpriteManager();
     private final Player player = new Player(64, 64);
     private final List<Guard> guards = new ArrayList<>();
@@ -21,9 +24,26 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private int bgAnimFrame = 0;
 
     private boolean upPressed, downPressed, leftPressed, rightPressed;
+    private boolean gameStarted = false;
     private boolean gameOver = false;
     private boolean gameWon = false;
     private boolean hasItem = false;
+
+    // Obsługa myszy i mechanika rzucania kamykiem (przynęta dla strażników)
+    private double lastScale = 1.0;
+    private int lastOffsetX = 0;
+    private int lastOffsetY = 0;
+    private double mouseWorldX = -1;
+    private double mouseWorldY = -1;
+    private boolean mouseInPanel = false;
+
+    private Distraction activeDistraction = null;
+    private double pebbleCooldown = 0.0;
+    private static final double PEBBLE_COOLDOWN_TIME = 2.5;
+    private static final double PEBBLE_THROW_RANGE = 320.0;
+
+    // Klikalne przyciski rysowane na scenie (współrzędne mapy)
+    private final Rectangle actionButtonRect = new Rectangle(296, 290, 240, 46);
 
     private final int TILE_SIZE = 64;
 
@@ -90,6 +110,8 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         this.setPreferredSize(new Dimension(currentMap[0].length * TILE_SIZE, currentMap.length * TILE_SIZE));
         this.setFocusable(true);
         this.addKeyListener(this);
+        this.addMouseListener(this);
+        this.addMouseMotionListener(this);
 
         spawnGuards();
 
@@ -99,6 +121,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
     private void spawnGuards() {
         guards.clear();
+        activeDistraction = null;
         if (roomX == 0 && roomY == 0) {
             guards.add(new Guard(256, 192, 448, 192)); // patrol poziomy
         } else if (roomX == 1 && roomY == 0) {
@@ -144,6 +167,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         double scale = Math.min((double) getWidth() / mapWidth, (double) getHeight() / mapHeight);
         int offsetX = (int) ((getWidth() - (mapWidth * scale)) / 2);
         int offsetY = (int) ((getHeight() - (mapHeight * scale)) / 2);
+        this.lastScale = scale;
+        this.lastOffsetX = offsetX;
+        this.lastOffsetY = offsetY;
 
         g2d.translate(offsetX, offsetY);
         g2d.scale(scale, scale);
@@ -188,6 +214,16 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             drawAnimatedItem(g2d);
         }
 
+        // Kamyk / fala dźwiękowa (przynęta rzucona myszką)
+        if (activeDistraction != null) {
+            activeDistraction.draw(g2d);
+        }
+
+        // Celownik rzutu kamykiem w pozycji kursora myszy podczas gry
+        if (gameStarted && !gameOver && !gameWon && mouseInPanel) {
+            drawThrowReticle(g2d);
+        }
+
         // Strażnicy i gracz (sprite sheety 4 kierunki + klatki chodu)
         for (Guard guard : guards) {
             guard.draw(g2d, sprites);
@@ -197,8 +233,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         // HUD u góry planszy
         drawHud(g2d, mapWidth);
 
-        // Ekran przegranej lub wygranej
-        if (gameOver) {
+        // Ekran startowy, przegranej lub wygranej
+        if (!gameStarted) {
+            drawStartScreen(g2d, mapWidth, mapHeight);
+        } else if (gameOver) {
             drawEndScreen(g2d, mapWidth, mapHeight, "PRZEGRANA", Color.RED);
         } else if (gameWon) {
             drawEndScreen(g2d, mapWidth, mapHeight, "WYGRANA!", Color.GREEN);
@@ -213,13 +251,31 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (dt > 0.05) dt = 0.05; // zabezpieczenie przed skokiem po przeciąganiu okna
         double step = dt * 60.0;
 
-        if (gameOver || gameWon) {
+        // Animacje tła działają również na ekranie startowym
+        worldAnimTime += dt;
+        bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
+
+        if (!gameStarted || gameOver || gameWon) {
+            repaint();
             return;
         }
 
-        // Aktualizacja czasu animacji tła, wyjścia i przedmiotu
-        worldAnimTime += dt;
-        bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
+        if (pebbleCooldown > 0.0) {
+            pebbleCooldown = Math.max(0.0, pebbleCooldown - dt);
+        }
+
+        // Aktualizacja rzuconego kamyka i powiadomienie strażników po upadku
+        if (activeDistraction != null) {
+            activeDistraction.update(dt);
+            if (activeDistraction.consumeJustLanded()) {
+                for (Guard guard : guards) {
+                    guard.hearSound(activeDistraction.getTargetX(), activeDistraction.getTargetY());
+                }
+            }
+            if (activeDistraction.isFinished()) {
+                activeDistraction = null;
+            }
+        }
 
         // Ruch gracza (ze znormalizowaną prędkością po skosie)
         double dx = 0;
@@ -325,6 +381,11 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     @Override
     public void keyPressed(KeyEvent e) {
         int code = e.getKeyCode();
+        if (!gameStarted && (code == KeyEvent.VK_ENTER || code == KeyEvent.VK_SPACE)) {
+            gameStarted = true;
+            lastFrameTime = System.nanoTime();
+            return;
+        }
         if (code == KeyEvent.VK_W || code == KeyEvent.VK_UP) upPressed = true;
         if (code == KeyEvent.VK_S || code == KeyEvent.VK_DOWN) downPressed = true;
         if (code == KeyEvent.VK_A || code == KeyEvent.VK_LEFT) leftPressed = true;
@@ -346,10 +407,98 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     @Override
     public void keyTyped(KeyEvent e) {}
 
+    // --- Obsługa zdarzeń myszy (MouseListener + MouseMotionListener) ---
+
+    private void updateMouseWorldPos(MouseEvent e) {
+        mouseWorldX = (e.getX() - lastOffsetX) / lastScale;
+        mouseWorldY = (e.getY() - lastOffsetY) / lastScale;
+    }
+
+    private boolean canThrowTo(double worldX, double worldY) {
+        int col = (int) Math.floor(worldX / TILE_SIZE);
+        int row = (int) Math.floor(worldY / TILE_SIZE);
+        if (row < 0 || row >= currentMap.length || col < 0 || col >= currentMap[0].length) {
+            return false;
+        }
+        if (currentMap[row][col] == 1) {
+            return false; // nie można rzucić w ścianę
+        }
+        double px = player.getX() + player.getSize() / 2.0;
+        double py = player.getY() + player.getSize() / 2.0;
+        return Math.hypot(worldX - px, worldY - py) <= PEBBLE_THROW_RANGE;
+    }
+
+    @Override
+    public void mousePressed(MouseEvent e) {
+        requestFocusInWindow();
+        updateMouseWorldPos(e);
+
+        if (!SwingUtilities.isLeftMouseButton(e)) {
+            return;
+        }
+
+        // Kliknięcie przycisku "GRAJ" na ekranie startowym
+        if (!gameStarted) {
+            if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) {
+                gameStarted = true;
+                lastFrameTime = System.nanoTime();
+                repaint();
+            }
+            return;
+        }
+
+        // Kliknięcie przycisku "ZAGRAJ PONOWNIE" na ekranie końca gry
+        if (gameOver || gameWon) {
+            if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) {
+                resetGame();
+            }
+            return;
+        }
+
+        // Rzut kamykiem podczas rozgrywki (odwraca uwagę pobliskich strażników)
+        if (pebbleCooldown <= 0.0 && canThrowTo(mouseWorldX, mouseWorldY)) {
+            double startX = player.getX() + player.getSize() / 2.0;
+            double startY = player.getY() + player.getSize() / 2.0;
+            activeDistraction = new Distraction(startX, startY, mouseWorldX, mouseWorldY);
+            pebbleCooldown = PEBBLE_COOLDOWN_TIME;
+        }
+    }
+
+    @Override
+    public void mouseMoved(MouseEvent e) {
+        mouseInPanel = true;
+        updateMouseWorldPos(e);
+    }
+
+    @Override
+    public void mouseDragged(MouseEvent e) {
+        mouseInPanel = true;
+        updateMouseWorldPos(e);
+    }
+
+    @Override
+    public void mouseEntered(MouseEvent e) {
+        mouseInPanel = true;
+        updateMouseWorldPos(e);
+    }
+
+    @Override
+    public void mouseExited(MouseEvent e) {
+        mouseInPanel = false;
+    }
+
+    @Override
+    public void mouseClicked(MouseEvent e) {}
+
+    @Override
+    public void mouseReleased(MouseEvent e) {}
+
     private void resetGame() {
         gameOver = false;
         gameWon = false;
         hasItem = false;
+        pebbleCooldown = 0.0;
+        activeDistraction = null;
         upPressed = false;
         downPressed = false;
         leftPressed = false;
@@ -362,6 +511,34 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         spawnGuards();
         lastFrameTime = System.nanoTime();
         repaint();
+    }
+
+    private void drawThrowReticle(Graphics2D g2d) {
+        if (mouseWorldY < 34) {
+            return; // nie rysuj celownika na pasku HUD
+        }
+        int mx = (int) Math.round(mouseWorldX);
+        int my = (int) Math.round(mouseWorldY);
+
+        boolean inRangeAndFloor = canThrowTo(mouseWorldX, mouseWorldY);
+        Color reticleColor;
+        if (!inRangeAndFloor) {
+            reticleColor = new Color(220, 70, 70, 150);
+        } else if (pebbleCooldown > 0.0) {
+            reticleColor = new Color(240, 190, 60, 160);
+        } else {
+            reticleColor = new Color(80, 235, 160, 190);
+        }
+
+        Stroke oldStroke = g2d.getStroke();
+        g2d.setStroke(new BasicStroke(2f));
+        g2d.setColor(reticleColor);
+        g2d.drawOval(mx - 10, my - 10, 20, 20);
+        g2d.drawLine(mx - 14, my, mx - 6, my);
+        g2d.drawLine(mx + 6, my, mx + 14, my);
+        g2d.drawLine(mx, my - 14, mx, my - 6);
+        g2d.drawLine(mx, my + 6, mx, my + 14);
+        g2d.setStroke(oldStroke);
     }
 
     private void drawAnimatedItem(Graphics2D g2d) {
@@ -382,31 +559,72 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     }
 
     private void drawHud(Graphics2D g2d, int mapWidth) {
-        g2d.setColor(new Color(0, 0, 0, 160));
+        g2d.setColor(new Color(0, 0, 0, 175));
         g2d.fillRect(0, 0, mapWidth, 34);
 
-        g2d.setFont(new Font("Arial", Font.BOLD, 16));
+        g2d.setFont(new Font("Arial", Font.BOLD, 15));
         g2d.setColor(Color.WHITE);
-        String goal = hasItem ? "Cel: Dotrzyj do wyjscia (pokoj [1,1])!" : "Cel: Zdobadz przedmiot (pokoj [1,0])";
-        g2d.drawString("Pokoj: [" + roomX + "," + roomY + "]   |   " + goal, 16, 22);
+        String goal = hasItem ? "Cel: Dotrzyj do wyjscia [1,1]!" : "Cel: Zdobadz przedmiot [1,0]";
+        g2d.drawString("Pokoj: [" + roomX + "," + roomY + "]  |  " + goal, 16, 22);
+
+        String pebbleStatus = (pebbleCooldown <= 0.0)
+                ? "Kamyk (LPM): GOTOWY"
+                : String.format("Kamyk (LPM): %.1fs", pebbleCooldown);
+        g2d.setColor(pebbleCooldown <= 0.0 ? new Color(110, 240, 170) : new Color(240, 195, 80));
+        FontMetrics fm = g2d.getFontMetrics();
+        g2d.drawString(pebbleStatus, mapWidth - fm.stringWidth(pebbleStatus) - 16, 22);
+    }
+
+    private void drawStartScreen(Graphics2D g2d, int mapWidth, int mapHeight) {
+        g2d.setColor(new Color(0, 0, 0, 200));
+        g2d.fillRect(0, 0, mapWidth, mapHeight);
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 44));
+        g2d.setColor(new Color(90, 235, 140));
+        drawCenteredText(g2d, "STEALTH GAME", mapWidth, 130);
+
+        g2d.setFont(new Font("Arial", Font.PLAIN, 18));
+        g2d.setColor(Color.WHITE);
+        drawCenteredText(g2d, "WSAD / Strzalki - poruszanie sie", mapWidth, 185);
+        drawCenteredText(g2d, "Lewy przycisk myszy (LPM) - rzut kamykiem (odwraca uwage straznikow)", mapWidth, 215);
+        drawCenteredText(g2d, "Zdobadz tajne dane w pokoju [1,0] i ucieknij przez wyjscie w [1,1]", mapWidth, 245);
+
+        drawButton(g2d, actionButtonRect, "GRAJ", new Color(45, 175, 95), new Color(65, 210, 120));
     }
 
     private void drawEndScreen(Graphics2D g2d, int mapWidth, int mapHeight, String title, Color titleColor) {
-        g2d.setColor(new Color(0, 0, 0, 190));
+        g2d.setColor(new Color(0, 0, 0, 195));
         g2d.fillRect(0, 0, mapWidth, mapHeight);
 
-        g2d.setFont(new Font("Arial", Font.BOLD, 40));
+        g2d.setFont(new Font("Arial", Font.BOLD, 44));
         g2d.setColor(titleColor);
-        FontMetrics fm = g2d.getFontMetrics();
-        int titleX = (mapWidth - fm.stringWidth(title)) / 2;
-        int titleY = mapHeight / 2;
-        g2d.drawString(title, titleX, titleY);
+        drawCenteredText(g2d, title, mapWidth, 195);
 
-        g2d.setFont(new Font("Arial", Font.PLAIN, 20));
+        g2d.setFont(new Font("Arial", Font.PLAIN, 18));
         g2d.setColor(Color.WHITE);
-        String message = "Nacisnij R, aby zagrac ponownie";
-        fm = g2d.getFontMetrics();
-        int messageX = (mapWidth - fm.stringWidth(message)) / 2;
-        g2d.drawString(message, messageX, titleY + 40);
+        drawCenteredText(g2d, "Nacisnij R lub kliknij przycisk ponizej", mapWidth, 245);
+
+        drawButton(g2d, actionButtonRect, "ZAGRAJ PONOWNIE", new Color(60, 120, 200), new Color(85, 150, 235));
+    }
+
+    private void drawButton(Graphics2D g2d, Rectangle rect, String label, Color normalColor, Color hoverColor) {
+        boolean hovered = mouseInPanel && rect.contains(mouseWorldX, mouseWorldY);
+        g2d.setColor(hovered ? hoverColor : normalColor);
+        g2d.fillRoundRect(rect.x, rect.y, rect.width, rect.height, 14, 14);
+
+        g2d.setColor(Color.WHITE);
+        g2d.drawRoundRect(rect.x, rect.y, rect.width, rect.height, 14, 14);
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 19));
+        FontMetrics fm = g2d.getFontMetrics();
+        int tx = rect.x + (rect.width - fm.stringWidth(label)) / 2;
+        int ty = rect.y + (rect.height + fm.getAscent() - fm.getDescent()) / 2;
+        g2d.drawString(label, tx, ty);
+    }
+
+    private void drawCenteredText(Graphics2D g2d, String text, int mapWidth, int y) {
+        FontMetrics fm = g2d.getFontMetrics();
+        int x = (mapWidth - fm.stringWidth(text)) / 2;
+        g2d.drawString(text, x, y);
     }
 }

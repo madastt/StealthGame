@@ -69,5 +69,4 @@ public class Player {
 
     public int getSize() { return size; }
     public double getSpeed() { return 4.0; }
-    public Direction getDirection() { return direction; }
 }
