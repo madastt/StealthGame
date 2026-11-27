@@ -22,6 +22,9 @@ public class SoundManager {
     private static final String WIN_PATH = "/sounds/win.wav";
     private static final String PEBBLE_PATH = "/sounds/pebble.wav";
     private static final String CLICK_PATH = "/sounds/click.wav";
+    private static final String GUNSHOT_PATH = "/sounds/gunshot.wav";
+    private static final String KNIFE_PATH = "/sounds/knife.wav";
+    private static final String HURT_PATH = "/sounds/hurt.wav";
 
     private final Map<String, byte[]> soundCache = new HashMap<>();
     private Clip backgroundClip;
@@ -34,6 +37,9 @@ public class SoundManager {
         preload(WIN_PATH);
         preload(PEBBLE_PATH);
         preload(CLICK_PATH);
+        preload(GUNSHOT_PATH);
+        preload(KNIFE_PATH);
+        preload(HURT_PATH);
 
         initBackgroundClip();
     }
@@ -112,6 +118,18 @@ public class SoundManager {
 
     public void playClick() {
         playEffect(CLICK_PATH, -4.0f);
+    }
+
+    public void playGunshot() {
+        playEffect(GUNSHOT_PATH, -1.0f);
+    }
+
+    public void playKnife() {
+        playEffect(KNIFE_PATH, -2.0f);
+    }
+
+    public void playHurt() {
+        playEffect(HURT_PATH, -1.0f);
     }
 
     /**

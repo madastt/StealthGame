@@ -4,14 +4,22 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 
 public class Player {
+    public static final int MAX_HP = 100;
+    public static final int MAX_AMMO = 6;
+
     private double x;
     private double y;
     private final int size = 32;
 
+    private int hp = MAX_HP;
+    private int ammo = MAX_AMMO;
+    private double damageFlashTimer = 0.0;
+    private double meleeDamageCooldown = 0.0;
+
     private Direction direction = Direction.DOWN;
     private int frameIndex = 0;
     private double animTimer = 0.0;
-    private static final double FRAME_DURATION = 0.12; // sekundy na klatkę animacji chodu
+    private static final double FRAME_DURATION = 0.12;
 
     public Player(double startX, double startY) {
         this.x = startX;
@@ -19,11 +27,17 @@ public class Player {
     }
 
     /**
-     * Aktualizuje kierunek patrzenia (4 kierunki) oraz cykliczną zmianę klatek chodu.
+     * Aktualizuje kierunek patrzenia (4 kierunki), klatki chodu oraz timery obrażeń.
      */
     public void updateAnimation(double dx, double dy, double dt) {
-        boolean moving = (dx != 0 || dy != 0);
+        if (damageFlashTimer > 0.0) {
+            damageFlashTimer = Math.max(0.0, damageFlashTimer - dt);
+        }
+        if (meleeDamageCooldown > 0.0) {
+            meleeDamageCooldown = Math.max(0.0, meleeDamageCooldown - dt);
+        }
 
+        boolean moving = (dx != 0 || dy != 0);
         if (moving) {
             if (Math.abs(dx) >= Math.abs(dy)) {
                 direction = (dx > 0) ? Direction.RIGHT : Direction.LEFT;
@@ -42,9 +56,38 @@ public class Player {
         }
     }
 
+    public void takeDamage(int amount) {
+        hp = Math.max(0, hp - amount);
+        damageFlashTimer = 0.25;
+    }
+
+    public boolean canTakeContactDamage() {
+        return meleeDamageCooldown <= 0.0;
+    }
+
+    public void triggerContactDamageCooldown() {
+        meleeDamageCooldown = 0.85;
+    }
+
+    public boolean consumeAmmo() {
+        if (ammo > 0) {
+            ammo--;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isAlive() {
+        return hp > 0;
+    }
+
     public void resetState(double startX, double startY) {
         this.x = startX;
         this.y = startY;
+        this.hp = MAX_HP;
+        this.ammo = MAX_AMMO;
+        this.damageFlashTimer = 0.0;
+        this.meleeDamageCooldown = 0.0;
         this.direction = Direction.DOWN;
         this.frameIndex = 0;
         this.animTimer = 0.0;
@@ -59,7 +102,20 @@ public class Player {
 
         BufferedImage frame = sprites.getPlayerFrame(direction, frameIndex);
         g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
+
+        // Czerwona poświata przy otrzymaniu obrażeń
+        if (damageFlashTimer > 0.0) {
+            g2d.setColor(new Color(255, 40, 40, 130));
+            g2d.fillOval(ix - 4, iy - 4, size + 8, size + 8);
+        }
     }
+
+    public Rectangle getHitbox() {
+        return new Rectangle((int) Math.round(x), (int) Math.round(y), size, size);
+    }
+
+    public double getCenterX() { return x + size / 2.0; }
+    public double getCenterY() { return y + size / 2.0; }
 
     public double getX() { return x; }
     public void setX(double x) { this.x = x; }
@@ -69,4 +125,7 @@ public class Player {
 
     public int getSize() { return size; }
     public double getSpeed() { return 4.0; }
+    public Direction getDirection() { return direction; }
+    public int getHp() { return hp; }
+    public int getAmmo() { return ammo; }
 }
