@@ -35,9 +35,10 @@ public class Guard {
     private double animTimer = 0.0;
     private static final double FRAME_DURATION = 0.16;
 
-    // Reakcja na odwrócenie uwagi (kamyk rzucony myszką)
+    // Reakcja na odwrócenie uwagi (kamyk rzucony myszką) i wykrycie gracza ('!')
     private double alertTimer = 0.0;
     private double alertAngle = 0.0;
+    private boolean spottedPlayer = false;
     private static final double HEARING_RANGE = 260.0;
     private static final double ALERT_DURATION = 3.0;
 
@@ -264,13 +265,34 @@ public class Guard {
         g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
 
         // Znacznik '?' nad głową strażnika, gdy bada źródło dźwięku
-        if (alertTimer > 0.0) {
+        if (!spottedPlayer && alertTimer > 0.0) {
             g2d.setFont(new Font("Arial", Font.BOLD, 18));
             g2d.setColor(Color.BLACK);
             g2d.drawString("?", ix + size / 2 - 4, iy - 7);
             g2d.setColor(Color.YELLOW);
             g2d.drawString("?", ix + size / 2 - 5, iy - 8);
         }
+    }
+
+    /**
+     * Rysuje czerwony wykrzyknik '!' w stylu MGS nad strażnikiem, który wykrył gracza.
+     */
+    public void drawSpottedMark(Graphics2D g2d) {
+        if (!spottedPlayer) {
+            return;
+        }
+        int ix = (int) Math.round(x);
+        int iy = (int) Math.round(y);
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 34));
+        g2d.setColor(Color.BLACK);
+        g2d.drawString("!", ix + size / 2 - 4, iy - 8);
+        g2d.setColor(new Color(255, 45, 45));
+        g2d.drawString("!", ix + size / 2 - 6, iy - 10);
+    }
+
+    public void markSpottedPlayer() {
+        this.spottedPlayer = true;
     }
 
     public boolean checkCollision(Player player) {
