@@ -26,13 +26,18 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     public static final int TILE_HELIPAD = 5;
     public static final int TILE_HELIPAD_H = 6;
     public static final int TILE_OPEN_DOOR = 7;
+    public static final int TILE_VENT = 8;
 
     private static final int ROOM_ROWS = 2;
     private static final int ROOM_COLS = 3;
 
+    private static final int START_X = 3 * 64 + 16;
+    private static final int START_Y = 3 * 64 + 16;
+
     private final SpriteManager sprites = new SpriteManager();
     private final SoundManager soundManager = new SoundManager();
-    private final Player player = new Player(64, 64);
+    private final IntroCutscene introCutscene = new IntroCutscene();
+    private final Player player = new Player(START_X, START_Y);
 
     // Zapamiętywany stan strażników i kamer w każdym z 6 pokojów (3x2)
     @SuppressWarnings("unchecked")
@@ -170,7 +175,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                                 {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {0, 0, 2, 2, 0, 0, 2, 0, 0, 2, 2, 0, 4},
-                                {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4},
+                                {0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 4},
                                 {1, 0, 2, 0, 0, 2, 2, 0, 0, 0, 2, 0, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1}
@@ -180,7 +185,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                                 {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
                                 {1, 0, 0, 3, 3, 0, 0, 0, 3, 3, 0, 0, 1},
                                 {4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                                {4, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 0, 1},
+                                {4, 0, 3, 0, 0, 3, 0, 0, 3, 8, 0, 0, 1},
                                 {1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {1, 1, 1, 1, 1, 1, 4, 4, 1, 1, 1, 1, 1}
@@ -194,7 +199,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {1, 0, 2, 2, 0, 1, 1, 0, 0, 2, 0, 0, 0},
                                 {1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0},
-                                {1, 0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 0, 2, 8, 0, 1, 0, 0, 0, 0, 0, 0, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1},
                                 {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
                         },
@@ -205,7 +210,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                                 {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
                                 {0, 0, 1, 1, 0, 0, 2, 0, 0, 1, 1, 0, 0},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                                {1, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 1},
+                                {1, 0, 0, 3, 0, 0, 0, 0, 0, 3, 8, 0, 1},
                                 {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
                         },
                         // [2,1] WINDA EWAKUACYJNA (Wyjście z bazy)
@@ -213,7 +218,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                                 {1, 1, 1, 1, 1, 1, 4, 4, 1, 1, 1, 1, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {0, 0, 2, 0, 0, 1, 1, 0, 0, 2, 0, 0, 1},
-                                {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {0, 0, 2, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1},
                                 {1, 0, 0, 0, 0, 1, 1, 0, 0, 2, 0, 0, 1},
                                 {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
                                 {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
@@ -230,8 +235,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // [0,0] Lądowisko - 1 strażnik patrolujący wzdłuż strefy skrzyń
-        roomGuards[0][0].add(new Guard(448, 64, 448, 320));
 
         // [1,0] Magazyn - 2 strażników (poziomy i pionowy między skrzyniami)
         roomGuards[0][1].add(new Guard(128, 192, 640, 192));
@@ -409,6 +412,13 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.translate(offsetX, offsetY);
         g2d.scale(scale, scale);
 
+        // Cutscenka otwierająca MGSV - Akt I (nocny lot bokiem i napisy)
+        if (introCutscene.isSideViewPhase()) {
+            introCutscene.drawSideViewScene(g2d, mapWidth, mapHeight, sprites);
+            drawMuteButton(g2d);
+            return;
+        }
+
         // 1. Warstwa przechodniej podłogi (posadzka, kratki wentylacyjne, lądowisko H, otwarte progi)
         for (int row = 0; row < currentMap.length; row++) {
             for (int col = 0; col < currentMap[0].length; col++) {
@@ -421,9 +431,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                         tileImg = sprites.getHelipadHTile();
                     } else if (tile == TILE_OPEN_DOOR) {
                         tileImg = sprites.getOpenDoorTile();
+                    } else if (tile == TILE_VENT) {
+                        tileImg = sprites.getFloorVentFrame(bgAnimFrame);
                     } else {
-                        boolean isVentTile = ((row + col) % 5 == 0);
-                        tileImg = isVentTile ? sprites.getFloorVentFrame(bgAnimFrame) : sprites.getFloorTile();
+                        tileImg = sprites.getFloorTile();
                     }
                     g2d.drawImage(tileImg, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
                 }
@@ -492,15 +503,26 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
 
         // 7. Celownik broni
-        if (gameStarted && !gameOver && !gameWon && mouseInPanel) {
+        if (gameStarted && !introCutscene.isActive() && !gameOver && !gameWon && mouseInPanel) {
             drawWeaponReticle(g2d);
         }
 
-        // 8. Strażnicy i gracz
+        // 8. Strażnicy i gracz (klatki 64x64 rysowane z gładkim skalowaniem do 40x40)
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
         for (Guard guard : currentGuards()) {
             guard.draw(g2d, sprites);
         }
-        player.draw(g2d, sprites);
+        if (introCutscene.shouldShowPlayerOnHelipad()) {
+            player.draw(g2d, sprites);
+        }
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+        // Cutscenka otwierająca MGSV - Akt II (zrzut helikopterem nad Lądowiskiem 'H')
+        if (introCutscene.isActive()) {
+            introCutscene.drawTopDownDropOverlay(g2d, mapWidth, mapHeight);
+            drawMuteButton(g2d);
+            return;
+        }
 
         // Czerwona pulsująca ramka w trybie ALERT
         if (alertMode && gameStarted && !gameOver && !gameWon) {
@@ -545,6 +567,19 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
 
         if (!gameStarted || gameOver || gameWon) {
+            repaint();
+            return;
+        }
+
+        if (introCutscene.isActive()) {
+            if (introCutscene.update(dt)) {
+                finishIntroCutscene();
+            } else {
+                soundManager.setIntroAudioMix(
+                        introCutscene.getIntroMusicLevel(),
+                        introCutscene.getHelicopterLevel()
+                );
+            }
             repaint();
             return;
         }
@@ -844,6 +879,12 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             startGame();
             return;
         }
+        if (introCutscene.isActive()) {
+            if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_ENTER || code == KeyEvent.VK_ESCAPE) {
+                finishIntroCutscene();
+            }
+            return;
+        }
         if (code == KeyEvent.VK_1) {
             selectedWeapon = WeaponType.PISTOL;
             soundManager.playClick();
@@ -917,6 +958,11 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
+        if (introCutscene.isActive()) {
+            finishIntroCutscene();
+            return;
+        }
+
         if (gameOver || gameWon) {
             if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) {
                 resetGame();
@@ -978,14 +1024,31 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
     private void startGame() {
         gameStarted = true;
+        player.resetState(START_X, START_Y);
         lastFrameTime = System.nanoTime();
         soundManager.playClick();
+        introCutscene.start();
+        soundManager.startIntroAudio();
+        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
+        repaint();
+    }
+
+    private void finishIntroCutscene() {
+        introCutscene.skip();
+        soundManager.stopIntroAudio();
         soundManager.startBackground();
+        upPressed = false;
+        downPressed = false;
+        leftPressed = false;
+        rightPressed = false;
+        lastFrameTime = System.nanoTime();
         showBanner("INFILTRACJA: ZDOBADZ KARTE LV.1 W KOSZARACH (NA DOL)", 3.5);
         repaint();
     }
 
     private void resetGame() {
+        introCutscene.skip();
+        soundManager.stopIntroAudio();
         gameOver = false;
         gameWon = false;
         hasKeycard = false;
@@ -1007,7 +1070,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         leftPressed = false;
         rightPressed = false;
 
-        player.resetState(64, 64);
+        player.resetState(START_X, START_Y);
         roomX = 0;
         roomY = 0;
         initWorldMaps();

@@ -12,6 +12,7 @@ import java.net.URL;
 public class SpriteManager {
 
     public static final int SPRITE_SIZE = 32;
+    public static final int CHARACTER_SPRITE_SIZE = 64;
     public static final int WALK_FRAME_COUNT = 4;
 
     private final BufferedImage playerSheet;
@@ -85,13 +86,15 @@ public class SpriteManager {
     public BufferedImage getPlayerFrame(Direction direction, int frameIndex) {
         int col = Math.floorMod(frameIndex, WALK_FRAME_COUNT);
         int row = direction.getSheetRow();
-        return playerSheet.getSubimage(col * SPRITE_SIZE, row * SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE);
+        return playerSheet.getSubimage(col * CHARACTER_SPRITE_SIZE, row * CHARACTER_SPRITE_SIZE,
+                CHARACTER_SPRITE_SIZE, CHARACTER_SPRITE_SIZE);
     }
 
     public BufferedImage getGuardFrame(Direction direction, int frameIndex) {
         int col = Math.floorMod(frameIndex, WALK_FRAME_COUNT);
         int row = direction.getSheetRow();
-        return guardSheet.getSubimage(col * SPRITE_SIZE, row * SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE);
+        return guardSheet.getSubimage(col * CHARACTER_SPRITE_SIZE, row * CHARACTER_SPRITE_SIZE,
+                CHARACTER_SPRITE_SIZE, CHARACTER_SPRITE_SIZE);
     }
 
     public BufferedImage getFloorTile() { return floorTile; }

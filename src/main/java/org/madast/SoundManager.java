@@ -25,29 +25,45 @@ public class SoundManager {
     private static final String GUNSHOT_PATH = "/sounds/gunshot.wav";
     private static final String KNIFE_PATH = "/sounds/knife.wav";
     private static final String HURT_PATH = "/sounds/hurt.wav";
+    private static final String HELICOPTER_PATH = "/sounds/helicopter.wav";
+    private static final String INTRO_MUSIC_PATH = "/sounds/intro_music.wav";
+
+    private static final float INTRO_MUSIC_BASE_DB = -2.0f;
+    private static final float HELICOPTER_BASE_DB = -3.0f;
 
     private final Map<String, byte[]> soundCache = new HashMap<>();
     private Clip backgroundClip;
+    private Clip helicopterClip;
+    private Clip introMusicClip;
+    private boolean backgroundRequested = false;
+    private boolean helicopterRequested = false;
+    private boolean introMusicRequested = false;
     private boolean muted = false;
 
     public SoundManager() {
-        preload(BG_PATH);
-        preload(ALERT_PATH);
-        preload(PICKUP_PATH);
-        preload(WIN_PATH);
-        preload(PEBBLE_PATH);
-        preload(CLICK_PATH);
-        preload(GUNSHOT_PATH);
-        preload(KNIFE_PATH);
-        preload(HURT_PATH);
+        preload(BG_PATH, false);
+        preload(ALERT_PATH, false);
+        preload(PICKUP_PATH, false);
+        preload(WIN_PATH, false);
+        preload(PEBBLE_PATH, false);
+        preload(CLICK_PATH, false);
+        preload(GUNSHOT_PATH, false);
+        preload(KNIFE_PATH, false);
+        preload(HURT_PATH, false);
+        preload(HELICOPTER_PATH, false);
+        preload(INTRO_MUSIC_PATH, true); // opcjonalny własny utwór intro (np. A Phantom Pain)
 
         initBackgroundClip();
+        initHelicopterClip();
+        initIntroMusicClip();
     }
 
-    private void preload(String resourcePath) {
+    private void preload(String resourcePath, boolean optional) {
         try (InputStream is = SoundManager.class.getResourceAsStream(resourcePath)) {
             if (is == null) {
-                System.err.println("Nie znaleziono zasobu dźwiękowego: " + resourcePath);
+                if (!optional) {
+                    System.err.println("Nie znaleziono zasobu dźwiękowego: " + resourcePath);
+                }
                 return;
             }
             soundCache.put(resourcePath, is.readAllBytes());
@@ -71,7 +87,38 @@ public class SoundManager {
         }
     }
 
+    private void initHelicopterClip() {
+        byte[] data = soundCache.get(HELICOPTER_PATH);
+        if (data == null) {
+            return;
+        }
+        try (AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(data))) {
+            helicopterClip = AudioSystem.getClip();
+            helicopterClip.open(ais);
+            setClipVolume(helicopterClip, HELICOPTER_BASE_DB);
+        } catch (Exception ex) {
+            System.err.println("Nie udało się uruchomić linii audio dla helikoptera: " + ex.getMessage());
+            helicopterClip = null;
+        }
+    }
+
+    private void initIntroMusicClip() {
+        byte[] data = soundCache.get(INTRO_MUSIC_PATH);
+        if (data == null) {
+            return;
+        }
+        try (AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(data))) {
+            introMusicClip = AudioSystem.getClip();
+            introMusicClip.open(ais);
+            setClipVolume(introMusicClip, INTRO_MUSIC_BASE_DB);
+        } catch (Exception ex) {
+            System.err.println("Nie udało się wczytać intro_music.wav (upewnij się, że to 16-bit PCM WAV): " + ex.getMessage());
+            introMusicClip = null;
+        }
+    }
+
     public void startBackground() {
+        backgroundRequested = true;
         if (muted || backgroundClip == null) {
             return;
         }
@@ -82,17 +129,91 @@ public class SoundManager {
     }
 
     public void stopBackground() {
+        backgroundRequested = false;
         if (backgroundClip != null && backgroundClip.isRunning()) {
             backgroundClip.stop();
+        }
+    }
+
+    /**
+     * Uruchamia oprawę dźwiękową cutscenki (muzyka intro_music.wav + zapętlony wirnik helicopter.wav).
+     */
+    public void startIntroAudio() {
+        helicopterRequested = true;
+        introMusicRequested = true;
+        if (muted) {
+            return;
+        }
+        if (introMusicClip != null) {
+            introMusicClip.stop();
+            introMusicClip.setFramePosition(0);
+            setClipVolume(introMusicClip, INTRO_MUSIC_BASE_DB);
+            introMusicClip.start();
+        }
+        if (helicopterClip != null) {
+            helicopterClip.stop();
+            helicopterClip.setFramePosition(0);
+            helicopterClip.loop(Clip.LOOP_CONTINUOUSLY);
+        }
+    }
+
+    /**
+     * Dynamicznie reguluje głośność muzyki intro i wirnika (0.0 - 1.0) w czasie rzeczywistym,
+     * realizując płynny logarytmiczny fade-out podczas lądowania śmigłowca.
+     */
+    public void setIntroAudioMix(float introMusicLevel, float helicopterLevel) {
+        if (introMusicClip != null) {
+            if (introMusicLevel <= 0.002f) {
+                if (introMusicClip.isRunning()) {
+                    introMusicClip.stop();
+                }
+                introMusicRequested = false;
+            } else {
+                float db = INTRO_MUSIC_BASE_DB + (float) (20.0 * Math.log10(Math.min(1.0, introMusicLevel)));
+                setClipVolume(introMusicClip, db);
+            }
+        }
+        if (helicopterClip != null) {
+            float safeHeli = Math.max(0.01f, Math.min(1.0f, helicopterLevel));
+            float db = HELICOPTER_BASE_DB + (float) (20.0 * Math.log10(safeHeli));
+            setClipVolume(helicopterClip, db);
+        }
+    }
+
+    public void stopIntroAudio() {
+        helicopterRequested = false;
+        introMusicRequested = false;
+        if (helicopterClip != null && helicopterClip.isRunning()) {
+            helicopterClip.stop();
+        }
+        if (introMusicClip != null && introMusicClip.isRunning()) {
+            introMusicClip.stop();
         }
     }
 
     public void toggleMute() {
         muted = !muted;
         if (muted) {
-            stopBackground();
+            if (backgroundClip != null && backgroundClip.isRunning()) {
+                backgroundClip.stop();
+            }
+            if (helicopterClip != null && helicopterClip.isRunning()) {
+                helicopterClip.stop();
+            }
+            if (introMusicClip != null && introMusicClip.isRunning()) {
+                introMusicClip.stop();
+            }
         } else {
-            startBackground();
+            if (helicopterRequested || introMusicRequested) {
+                if (helicopterRequested && helicopterClip != null && !helicopterClip.isRunning()) {
+                    helicopterClip.loop(Clip.LOOP_CONTINUOUSLY);
+                }
+                if (introMusicRequested && introMusicClip != null && !introMusicClip.isRunning()) {
+                    introMusicClip.start();
+                }
+            } else if (backgroundRequested && backgroundClip != null && !backgroundClip.isRunning()) {
+                backgroundClip.loop(Clip.LOOP_CONTINUOUSLY);
+            }
         }
     }
 
