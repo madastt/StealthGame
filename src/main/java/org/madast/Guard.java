@@ -324,7 +324,7 @@ public class Guard {
                 int nr = r + d[0];
                 int nc = c + d[1];
                 if (nr >= 0 && nr < rows && nc >= 0 && nc < cols
-                        && !visited[nr][nc] && map[nr][nc] != 1) {
+                        && !visited[nr][nc] && !GamePanel.isSolidTile(map[nr][nc])) {
                     visited[nr][nc] = true;
                     parentRow[nr][nc] = r;
                     parentCol[nr][nc] = c;
@@ -407,10 +407,10 @@ public class Guard {
         if (topRow < 0 || bottomRow >= map.length || leftCol < 0 || rightCol >= map[0].length) {
             return false;
         }
-        return map[topRow][leftCol] != 1 &&
-                map[topRow][rightCol] != 1 &&
-                map[bottomRow][leftCol] != 1 &&
-                map[bottomRow][rightCol] != 1;
+        return !GamePanel.isSolidTile(map[topRow][leftCol]) &&
+                !GamePanel.isSolidTile(map[topRow][rightCol]) &&
+                !GamePanel.isSolidTile(map[bottomRow][leftCol]) &&
+                !GamePanel.isSolidTile(map[bottomRow][rightCol]);
     }
 
     private Direction getFacingDirection() {
@@ -458,7 +458,7 @@ public class Guard {
 
         for (int row = minRow; row <= maxRow; row++) {
             for (int col = minCol; col <= maxCol; col++) {
-                if (map[row][col] == 1) {
+                if (GamePanel.isSolidTile(map[row][col])) {
                     Rectangle wall = new Rectangle(col * tileSize, row * tileSize, tileSize, tileSize);
                     if (wall.intersectsLine(x1, y1, x2, y2)) {
                         return false;
@@ -513,7 +513,7 @@ public class Guard {
             int col = (int) Math.floor(rayX / tileSize);
             int row = (int) Math.floor(rayY / tileSize);
 
-            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || map[row][col] == 1) {
+            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || GamePanel.isSolidTile(map[row][col])) {
                 return new Point2D.Double(lastX, lastY);
             }
 

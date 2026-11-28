@@ -14,6 +14,7 @@ public class Player {
     private int hp = MAX_HP;
     private int ammo = MAX_AMMO;
     private double damageFlashTimer = 0.0;
+    private double healFlashTimer = 0.0;
     private double meleeDamageCooldown = 0.0;
 
     private Direction direction = Direction.DOWN;
@@ -32,6 +33,9 @@ public class Player {
     public void updateAnimation(double dx, double dy, double dt) {
         if (damageFlashTimer > 0.0) {
             damageFlashTimer = Math.max(0.0, damageFlashTimer - dt);
+        }
+        if (healFlashTimer > 0.0) {
+            healFlashTimer = Math.max(0.0, healFlashTimer - dt);
         }
         if (meleeDamageCooldown > 0.0) {
             meleeDamageCooldown = Math.max(0.0, meleeDamageCooldown - dt);
@@ -61,6 +65,15 @@ public class Player {
         damageFlashTimer = 0.25;
     }
 
+    public boolean heal(int amount) {
+        if (hp >= MAX_HP) {
+            return false;
+        }
+        hp = Math.min(MAX_HP, hp + amount);
+        healFlashTimer = 0.35;
+        return true;
+    }
+
     public boolean canTakeContactDamage() {
         return meleeDamageCooldown <= 0.0;
     }
@@ -87,6 +100,7 @@ public class Player {
         this.hp = MAX_HP;
         this.ammo = MAX_AMMO;
         this.damageFlashTimer = 0.0;
+        this.healFlashTimer = 0.0;
         this.meleeDamageCooldown = 0.0;
         this.direction = Direction.DOWN;
         this.frameIndex = 0;
@@ -103,9 +117,12 @@ public class Player {
         BufferedImage frame = sprites.getPlayerFrame(direction, frameIndex);
         g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
 
-        // Czerwona poświata przy otrzymaniu obrażeń
+        // Czerwona poświata przy obrażeniach lub zielona przy leczeniu (RATION)
         if (damageFlashTimer > 0.0) {
             g2d.setColor(new Color(255, 40, 40, 130));
+            g2d.fillOval(ix - 4, iy - 4, size + 8, size + 8);
+        } else if (healFlashTimer > 0.0) {
+            g2d.setColor(new Color(60, 240, 120, 120));
             g2d.fillOval(ix - 4, iy - 4, size + 8, size + 8);
         }
     }

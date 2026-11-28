@@ -18,7 +18,7 @@ public class SpriteManager {
     private final BufferedImage guardSheet;
     private final BufferedImage tileset;
 
-    // Kafelki i elementy gry wycięte z tileset.png przez getSubimage()
+    // Kafelki mapy i tła wycięte z tileset.png przez getSubimage()
     private final BufferedImage floorTile;
     private final BufferedImage wallTile;
     private final BufferedImage[] floorVentFrames;
@@ -26,24 +26,44 @@ public class SpriteManager {
     private final BufferedImage[] exitOpenFrames;
     private final BufferedImage itemSprite;
 
+    // Nowe kafelki bazy Metal Gear (skrzynie, serwery, lądowisko, drzwi LV.1, przedmioty)
+    private final BufferedImage crateTile;
+    private final BufferedImage[] serverFrames;
+    private final BufferedImage helipadAsphaltTile;
+    private final BufferedImage helipadHTile;
+    private final BufferedImage lockedDoorTile;
+    private final BufferedImage openDoorTile;
+    private final BufferedImage keycardSprite;
+    private final BufferedImage rationSprite;
+
     public SpriteManager() {
         this.playerSheet = loadImage("/sprites/player_sheet.png");
         this.guardSheet = loadImage("/sprites/guard_sheet.png");
         this.tileset = loadImage("/sprites/tileset.png");
 
+        // Wiersz 0
         this.floorTile = cutTile(0, 0);
         this.wallTile = cutTile(1, 0);
-        this.floorVentFrames = new BufferedImage[]{
-                cutTile(2, 0),
-                cutTile(3, 0)
-        };
+        this.floorVentFrames = new BufferedImage[]{cutTile(2, 0), cutTile(3, 0)};
 
+        // Wiersz 1
         this.exitLockedTile = cutTile(0, 1);
-        this.exitOpenFrames = new BufferedImage[]{
-                cutTile(1, 1),
-                cutTile(2, 1)
-        };
+        this.exitOpenFrames = new BufferedImage[]{cutTile(1, 1), cutTile(2, 1)};
         this.itemSprite = cutTile(3, 1);
+
+        // Wiersz 2
+        this.crateTile = cutTile(0, 2);
+        this.serverFrames = new BufferedImage[]{cutTile(1, 2), cutTile(2, 2)};
+        this.helipadAsphaltTile = cutTile(3, 2);
+
+        // Wiersz 3
+        this.helipadHTile = cutTile(0, 3);
+        this.lockedDoorTile = cutTile(1, 3);
+        this.openDoorTile = cutTile(2, 3);
+
+        // Wiersz 4
+        this.keycardSprite = cutTile(0, 4);
+        this.rationSprite = cutTile(1, 4);
     }
 
     private BufferedImage loadImage(String resourcePath) {
@@ -74,27 +94,24 @@ public class SpriteManager {
         return guardSheet.getSubimage(col * SPRITE_SIZE, row * SPRITE_SIZE, SPRITE_SIZE, SPRITE_SIZE);
     }
 
-    public BufferedImage getFloorTile() {
-        return floorTile;
-    }
-
-    public BufferedImage getWallTile() {
-        return wallTile;
-    }
-
+    public BufferedImage getFloorTile() { return floorTile; }
+    public BufferedImage getWallTile() { return wallTile; }
     public BufferedImage getFloorVentFrame(int frameIndex) {
         return floorVentFrames[Math.floorMod(frameIndex, floorVentFrames.length)];
     }
-
-    public BufferedImage getExitLockedTile() {
-        return exitLockedTile;
-    }
-
+    public BufferedImage getExitLockedTile() { return exitLockedTile; }
     public BufferedImage getExitOpenFrame(int frameIndex) {
         return exitOpenFrames[Math.floorMod(frameIndex, exitOpenFrames.length)];
     }
-
-    public BufferedImage getItemSprite() {
-        return itemSprite;
+    public BufferedImage getItemSprite() { return itemSprite; }
+    public BufferedImage getCrateTile() { return crateTile; }
+    public BufferedImage getServerFrame(int frameIndex) {
+        return serverFrames[Math.floorMod(frameIndex, serverFrames.length)];
     }
+    public BufferedImage getHelipadAsphaltTile() { return helipadAsphaltTile; }
+    public BufferedImage getHelipadHTile() { return helipadHTile; }
+    public BufferedImage getLockedDoorTile() { return lockedDoorTile; }
+    public BufferedImage getOpenDoorTile() { return openDoorTile; }
+    public BufferedImage getKeycardSprite() { return keycardSprite; }
+    public BufferedImage getRationSprite() { return rationSprite; }
 }

@@ -52,7 +52,7 @@ public class Bullet {
 
             int col = (int) Math.floor(x / tileSize);
             int row = (int) Math.floor(y / tileSize);
-            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || map[row][col] == 1) {
+            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || GamePanel.isSolidTile(map[row][col])) {
                 active = false;
                 return;
             }

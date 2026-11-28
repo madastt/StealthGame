@@ -16,13 +16,29 @@ import java.util.Iterator;
 import java.util.List;
 
 public class GamePanel extends JComponent implements ActionListener, KeyListener, MouseListener, MouseMotionListener {
+
+    // Typy kafelków na mapie
+    public static final int TILE_FLOOR = 0;
+    public static final int TILE_WALL = 1;
+    public static final int TILE_CRATE = 2;
+    public static final int TILE_SERVER = 3;
+    public static final int TILE_LOCKED_DOOR = 4;
+    public static final int TILE_HELIPAD = 5;
+    public static final int TILE_HELIPAD_H = 6;
+    public static final int TILE_OPEN_DOOR = 7;
+
+    private static final int ROOM_ROWS = 2;
+    private static final int ROOM_COLS = 3;
+
     private final SpriteManager sprites = new SpriteManager();
     private final SoundManager soundManager = new SoundManager();
     private final Player player = new Player(64, 64);
 
-    // Zapamiętywany stan strażników w każdym z 4 pokojów (zabici nie odradzają się po powrocie)
+    // Zapamiętywany stan strażników i kamer w każdym z 6 pokojów (3x2)
     @SuppressWarnings("unchecked")
-    private final List<Guard>[][] roomGuards = new List[2][2];
+    private final List<Guard>[][] roomGuards = new List[ROOM_ROWS][ROOM_COLS];
+    @SuppressWarnings("unchecked")
+    private final List<SecurityCamera>[][] roomCameras = new List[ROOM_ROWS][ROOM_COLS];
 
     private final List<Bullet> bullets = new ArrayList<>();
     private final List<SlashEffect> slashEffects = new ArrayList<>();
@@ -35,7 +51,13 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private boolean gameStarted = false;
     private boolean gameOver = false;
     private boolean gameWon = false;
+
+    // Postęp misji w stylu Metal Gear
+    private boolean hasKeycard = false;
     private boolean hasItem = false;
+    private boolean rationTaken = false;
+    private String bannerMessage = "";
+    private double bannerTimer = 0.0;
 
     // System alarmu MGS (ALERT + posiłki)
     private boolean alertMode = false;
@@ -64,7 +86,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private Distraction activeDistraction = null;
 
     // Klikalne przyciski rysowane na scenie (współrzędne mapy 832x448)
-    private final Rectangle actionButtonRect = new Rectangle(296, 305, 240, 46);
+    private final Rectangle actionButtonRect = new Rectangle(296, 315, 240, 46);
     private final Rectangle muteButtonRect = new Rectangle(712, 6, 108, 24);
     private final Rectangle slot1Rect = new Rectangle(14, 412, 148, 28);
     private final Rectangle slot2Rect = new Rectangle(170, 412, 128, 28);
@@ -72,97 +94,195 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
     private final int TILE_SIZE = 64;
 
-    // Lokalizacja przedmiotu do zdobycia (prawy górny pokój: roomY=0, roomX=1)
-    private static final int ITEM_ROOM_X = 1;
+    // Lokalizacje obiektów misji w bazie 3x2
+    // Karta dostępu LV.1 -> Koszary [0, 1]
+    private static final int KEYCARD_ROOM_X = 0;
+    private static final int KEYCARD_ROOM_Y = 1;
+    private final Rectangle keycardRect = new Rectangle(1 * TILE_SIZE + 16, 5 * TILE_SIZE + 16, 32, 32);
+
+    // Racja żywnościowa (+40 HP) -> Magazyn [1, 0]
+    private static final int RATION_ROOM_X = 1;
+    private static final int RATION_ROOM_Y = 0;
+    private final Rectangle rationRect = new Rectangle(5 * TILE_SIZE + 16, 1 * TILE_SIZE + 16, 32, 32);
+
+    // Tajne dane Metal Gear -> Serwerownia [2, 0]
+    private static final int ITEM_ROOM_X = 2;
     private static final int ITEM_ROOM_Y = 0;
-    private final Rectangle itemRect = new Rectangle(11 * TILE_SIZE + 16, 5 * TILE_SIZE + 16, 32, 32);
+    private final Rectangle itemRect = new Rectangle(11 * TILE_SIZE + 16, 2 * TILE_SIZE + 16, 32, 32);
 
-    // Lokalizacja wyjścia z mapy (prawy dolny pokój: roomY=1, roomX=1)
-    private static final int EXIT_ROOM_X = 1;
+    // Winda ewakuacyjna -> Winda [2, 1]
+    private static final int EXIT_ROOM_X = 2;
     private static final int EXIT_ROOM_Y = 1;
-    private final Rectangle exitRect = new Rectangle(11 * TILE_SIZE, 5 * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    private final Rectangle exitRect = new Rectangle(11 * TILE_SIZE, 3 * TILE_SIZE, TILE_SIZE, TILE_SIZE);
 
-    private final int[][][][] worldMaps = {
-            // Wiersz 0 (górne pokoje)
-            {
-                    {
-                            {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
-                            {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0},
-                            {1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0},
-                            {1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0},
-                            {1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0},
-                            {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                            {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1}
-                    },
-                    {
-                            {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
-                            {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1},
-                            {0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 1},
-                            {0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1},
-                            {0, 0, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1},
-                            {1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1},
-                            {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1}
-                    }
-            },
-            // Wiersz 1 (dolne pokoje)
-            {
-                    {
-                            {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1},
-                            {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-                            {1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0},
-                            {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-                            {1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1},
-                            {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                            {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
-                    },
-                    {
-                            {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1},
-                            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                            {0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1},
-                            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                            {1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1},
-                            {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                            {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
-                    }
-            }
+    private static final String[][] ROOM_NAMES = {
+            {"LADOWISKO", "MAGAZYN", "SERWEROWNIA"},
+            {"KOSZARY", "KORYTARZ OCHRONY", "WINDA EWAKUACYJNA"}
     };
 
+    private int[][][][] worldMaps;
     private int roomX = 0;
     private int roomY = 0;
-    private int[][] currentMap = worldMaps[roomY][roomX];
+    private int[][] currentMap;
 
     public GamePanel() {
+        initWorldMaps();
+        this.currentMap = worldMaps[roomY][roomX];
         this.setPreferredSize(new Dimension(currentMap[0].length * TILE_SIZE, currentMap.length * TILE_SIZE));
         this.setFocusable(true);
         this.addKeyListener(this);
         this.addMouseListener(this);
         this.addMouseMotionListener(this);
 
-        initAllRoomGuards();
+        initAllRoomEntities();
 
         Timer timer = new Timer(16, this);
         timer.start();
     }
 
-    private void initAllRoomGuards() {
-        for (int ry = 0; ry < 2; ry++) {
-            for (int rx = 0; rx < 2; rx++) {
+    /**
+     * Zwraca true dla kafelków nieprzechodnich (blokują ruch, linię wzroku i pociski):
+     * ściana (1), skrzynia (2), serwer (3), zamknięte drzwi LV.1 (4).
+     */
+    public static boolean isSolidTile(int tile) {
+        return tile == TILE_WALL
+                || tile == TILE_CRATE
+                || tile == TILE_SERVER
+                || tile == TILE_LOCKED_DOOR;
+    }
+
+    private void initWorldMaps() {
+        worldMaps = new int[][][][]{
+                // Wiersz 0: [0,0] Lądowisko | [1,0] Magazyn | [2,0] Serwerownia
+                {
+                        // [0,0] LĄDOWISKO (Start)
+                        {
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+                                {1, 5, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 1},
+                                {1, 5, 5, 5, 5, 5, 5, 5, 5, 2, 5, 5, 0},
+                                {1, 5, 5, 6, 5, 5, 2, 5, 5, 5, 5, 5, 0},
+                                {1, 5, 5, 5, 5, 5, 2, 5, 5, 5, 5, 5, 1},
+                                {1, 5, 2, 2, 5, 5, 5, 5, 5, 2, 5, 5, 1},
+                                {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1}
+                        },
+                        // [1,0] MAGAZYN (skrzynie + RATION)
+                        {
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {0, 0, 2, 2, 0, 0, 2, 0, 0, 2, 2, 0, 4},
+                                {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4},
+                                {1, 0, 2, 0, 0, 2, 2, 0, 0, 0, 2, 0, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1}
+                        },
+                        // [2,0] SERWEROWNIA (drzwi LV.1 + serwery + kamera + Tajne Dane)
+                        {
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+                                {1, 0, 0, 3, 3, 0, 0, 0, 3, 3, 0, 0, 1},
+                                {4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {4, 0, 3, 0, 0, 3, 0, 0, 3, 0, 0, 0, 1},
+                                {1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 1, 1, 1, 1, 1, 4, 4, 1, 1, 1, 1, 1}
+                        }
+                },
+                // Wiersz 1: [0,1] Koszary | [1,1] Korytarz Ochrony | [2,1] Winda Ewakuacyjna
+                {
+                        // [0,1] KOSZARY / ZBROJOWNIA (Karta Dostępu LV.1)
+                        {
+                                {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 0, 2, 2, 0, 1, 1, 0, 0, 2, 0, 0, 0},
+                                {1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0},
+                                {1, 0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 1},
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+                        },
+                        // [1,1] KORYTARZ OCHRONY (Kamera monitoringu + osłony)
+                        {
+                                {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1},
+                                {1, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1},
+                                {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                {0, 0, 1, 1, 0, 0, 2, 0, 0, 1, 1, 0, 0},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 1},
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+                        },
+                        // [2,1] WINDA EWAKUACYJNA (Wyjście z bazy)
+                        {
+                                {1, 1, 1, 1, 1, 1, 4, 4, 1, 1, 1, 1, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {0, 0, 2, 0, 0, 1, 1, 0, 0, 2, 0, 0, 1},
+                                {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 0, 0, 0, 0, 1, 1, 0, 0, 2, 0, 0, 1},
+                                {1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+                                {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+                        }
+                }
+        };
+    }
+
+    private void initAllRoomEntities() {
+        for (int ry = 0; ry < ROOM_ROWS; ry++) {
+            for (int rx = 0; rx < ROOM_COLS; rx++) {
                 roomGuards[ry][rx] = new ArrayList<>();
+                roomCameras[ry][rx] = new ArrayList<>();
             }
         }
-        roomGuards[0][0].add(new Guard(256, 192, 448, 192)); // [0,0] patrol poziomy
-        roomGuards[0][1].add(new Guard(384, 64, 384, 320));  // [1,0] patrol pionowy przy skarbcu
-        roomGuards[1][0].add(new Guard(128, 192, 640, 192)); // [0,1] patrol poziomy w korytarzu
-        roomGuards[1][1].add(new Guard(192, 64, 640, 64));   // [1,1] górny korytarz
-        roomGuards[1][1].add(new Guard(640, 192, 192, 192)); // [1,1] środkowy korytarz
+
+        // [0,0] Lądowisko - 1 strażnik patrolujący wzdłuż strefy skrzyń
+        roomGuards[0][0].add(new Guard(448, 64, 448, 320));
+
+        // [1,0] Magazyn - 2 strażników (poziomy i pionowy między skrzyniami)
+        roomGuards[0][1].add(new Guard(128, 192, 640, 192));
+        roomGuards[0][1].add(new Guard(512, 64, 512, 320));
+
+        // [2,0] Serwerownia - 1 strażnik + 1 kamera nad środkowym korytarzem serwerów
+        roomGuards[0][2].add(new Guard(192, 128, 640, 128));
+        roomCameras[0][2].add(new SecurityCamera(6 * TILE_SIZE + 32, TILE_SIZE + 10, 40.0, 140.0));
+
+        // [0,1] Koszary - 2 strażników (jeden pilnuje sekcji z Kartą LV.1)
+        roomGuards[1][0].add(new Guard(256, 64, 256, 320));
+        roomGuards[1][0].add(new Guard(448, 256, 704, 256));
+
+        // [1,1] Korytarz Ochrony - 1 strażnik + 1 kamera na dolnej ścianie (ze skrzynią dającą martwy punkt!)
+        roomGuards[1][1].add(new Guard(128, 256, 640, 256));
+        roomCameras[1][1].add(new SecurityCamera(6 * TILE_SIZE + 32, 5 * TILE_SIZE + 54, -145.0, -35.0));
+
+        // [2,1] Winda Ewakuacyjna - 2 strażników pilnujących dostępu do windy
+        roomGuards[1][2].add(new Guard(256, 64, 256, 320));
+        roomGuards[1][2].add(new Guard(512, 64, 512, 320));
+    }
+
+    private void unlockSecurityDoors() {
+        for (int ry = 0; ry < ROOM_ROWS; ry++) {
+            for (int rx = 0; rx < ROOM_COLS; rx++) {
+                int[][] map = worldMaps[ry][rx];
+                for (int r = 0; r < map.length; r++) {
+                    for (int c = 0; c < map[0].length; c++) {
+                        if (map[r][c] == TILE_LOCKED_DOOR) {
+                            map[r][c] = TILE_OPEN_DOOR;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void showBanner(String message, double seconds) {
+        this.bannerMessage = message;
+        this.bannerTimer = seconds;
     }
 
     private List<Guard> currentGuards() {
         return roomGuards[roomY][roomX];
     }
 
+    private List<SecurityCamera> currentCameras() {
+        return roomCameras[roomY][roomX];
+    }
+
     private void onRoomChanged() {
-        // Wyjście do innego pokoju wycisza lokalny alarm i usuwa tymczasowe posiłki z opuszczonego pokoju
         clearAlertAndReinforcementsInAllRooms();
         bullets.clear();
         slashEffects.clear();
@@ -173,8 +293,8 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private void clearAlertAndReinforcementsInAllRooms() {
         alertMode = false;
         alertTimer = 0.0;
-        for (int ry = 0; ry < 2; ry++) {
-            for (int rx = 0; rx < 2; rx++) {
+        for (int ry = 0; ry < ROOM_ROWS; ry++) {
+            for (int rx = 0; rx < ROOM_COLS; rx++) {
                 List<Guard> list = roomGuards[ry][rx];
                 list.removeIf(Guard::isReinforcement);
                 for (Guard g : list) {
@@ -184,9 +304,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
     }
 
-    /**
-     * Uruchamia tryb MGS ALERT w bieżącym pokoju, gra dźwięk alarmu i przywołuje posiłki.
-     */
     private void triggerAlert(double targetX, double targetY) {
         boolean newlyTriggered = !alertMode;
         alertMode = true;
@@ -209,19 +326,22 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
-        // Otwarte przejścia (kafelki '0' na krawędziach) dla każdego pokoju
+        // Otwarte przejścia dla każdego z 6 pokojów (zawsze przechodnie kafelki)
         int[][] doorways;
-        if (roomX == 0 && roomY == 0) {
-            doorways = new int[][]{{12 * TILE_SIZE, 3 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
-        } else if (roomX == 1 && roomY == 0) {
-            doorways = new int[][]{{0, 3 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
-        } else if (roomX == 0 && roomY == 1) {
-            doorways = new int[][]{{6 * TILE_SIZE, 0}, {12 * TILE_SIZE, TILE_SIZE}};
+        if (roomY == 0 && roomX == 0) {
+            doorways = new int[][]{{12 * TILE_SIZE, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
+        } else if (roomY == 0 && roomX == 1) {
+            doorways = new int[][]{{0, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
+        } else if (roomY == 0 && roomX == 2) {
+            doorways = new int[][]{{0, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
+        } else if (roomY == 1 && roomX == 0) {
+            doorways = new int[][]{{6 * TILE_SIZE, 0}, {12 * TILE_SIZE, 2 * TILE_SIZE}};
+        } else if (roomY == 1 && roomX == 1) {
+            doorways = new int[][]{{0, 2 * TILE_SIZE}, {12 * TILE_SIZE, 2 * TILE_SIZE}};
         } else {
-            doorways = new int[][]{{6 * TILE_SIZE, 0}, {0, TILE_SIZE}};
+            doorways = new int[][]{{0, 2 * TILE_SIZE}, {0, 3 * TILE_SIZE}};
         }
 
-        // Wybierz przejście dalej od gracza na pierwszego posiłkowego strażnika
         double d0 = Math.hypot(doorways[0][0] - player.getX(), doorways[0][1] - player.getY());
         double d1 = Math.hypot(doorways[1][0] - player.getX(), doorways[1][1] - player.getY());
         int firstIdx = (d0 >= d1) ? 0 : 1;
@@ -259,10 +379,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (topRow < 0 || bottomRow >= currentMap.length || leftCol < 0 || rightCol >= currentMap[0].length) {
             return true;
         }
-        return currentMap[topRow][leftCol] != 1 &&
-                currentMap[topRow][rightCol] != 1 &&
-                currentMap[bottomRow][leftCol] != 1 &&
-                currentMap[bottomRow][rightCol] != 1;
+        return !isSolidTile(currentMap[topRow][leftCol]) &&
+                !isSolidTile(currentMap[topRow][rightCol]) &&
+                !isSolidTile(currentMap[bottomRow][leftCol]) &&
+                !isSolidTile(currentMap[bottomRow][rightCol]);
     }
 
     @Override
@@ -289,20 +409,28 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.translate(offsetX, offsetY);
         g2d.scale(scale, scale);
 
-        // Podłoga i animowane kafelki tła (kratki z mrugającą diodą)
+        // 1. Warstwa przechodniej podłogi (posadzka, kratki wentylacyjne, lądowisko H, otwarte progi)
         for (int row = 0; row < currentMap.length; row++) {
             for (int col = 0; col < currentMap[0].length; col++) {
-                if (currentMap[row][col] == 0) {
-                    boolean isVentTile = ((row + col) % 5 == 0);
-                    BufferedImage tileImg = isVentTile
-                            ? sprites.getFloorVentFrame(bgAnimFrame)
-                            : sprites.getFloorTile();
+                int tile = currentMap[row][col];
+                if (!isSolidTile(tile)) {
+                    BufferedImage tileImg;
+                    if (tile == TILE_HELIPAD) {
+                        tileImg = sprites.getHelipadAsphaltTile();
+                    } else if (tile == TILE_HELIPAD_H) {
+                        tileImg = sprites.getHelipadHTile();
+                    } else if (tile == TILE_OPEN_DOOR) {
+                        tileImg = sprites.getOpenDoorTile();
+                    } else {
+                        boolean isVentTile = ((row + col) % 5 == 0);
+                        tileImg = isVentTile ? sprites.getFloorVentFrame(bgAnimFrame) : sprites.getFloorTile();
+                    }
                     g2d.drawImage(tileImg, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
                 }
             }
         }
 
-        // Wyjście z mapy (animowane po odblokowaniu, w pokoju [1, 1])
+        // 2. Winda ewakuacyjna (w pokoju [2, 1])
         if (roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y) {
             BufferedImage exitImg = hasItem
                     ? sprites.getExitOpenFrame(bgAnimFrame)
@@ -310,50 +438,71 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             g2d.drawImage(exitImg, exitRect.x, exitRect.y, exitRect.width, exitRect.height, null);
         }
 
-        // Pola widzenia strażników
+        // 3. Stożki widzenia kamer monitoringu i strażników
+        for (SecurityCamera cam : currentCameras()) {
+            cam.drawVision(g2d, currentMap, TILE_SIZE);
+        }
         for (Guard guard : currentGuards()) {
             guard.drawVision(g2d, currentMap, TILE_SIZE);
         }
 
-        // Ściany z tilesetu na wierzchu stożków widzenia
+        // 4. Przeszkody z tilesetu na wierzchu stożków widzenia (ściany, skrzynie, serwery, drzwi LV.1)
         for (int row = 0; row < currentMap.length; row++) {
             for (int col = 0; col < currentMap[0].length; col++) {
-                if (currentMap[row][col] == 1) {
-                    g2d.drawImage(sprites.getWallTile(), col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
+                int tile = currentMap[row][col];
+                if (isSolidTile(tile)) {
+                    BufferedImage obsImg;
+                    if (tile == TILE_CRATE) {
+                        obsImg = sprites.getCrateTile();
+                    } else if (tile == TILE_SERVER) {
+                        obsImg = sprites.getServerFrame(bgAnimFrame);
+                    } else if (tile == TILE_LOCKED_DOOR) {
+                        obsImg = sprites.getLockedDoorTile();
+                    } else {
+                        obsImg = sprites.getWallTile();
+                    }
+                    g2d.drawImage(obsImg, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
                 }
             }
         }
 
-        // Przedmiot do zdobycia (animacja skali i orientacji przez AffineTransform, w pokoju [1, 0])
+        // 5. Przedmioty do zebrania (animacja skali i rotacji przez AffineTransform)
+        if (!hasKeycard && roomX == KEYCARD_ROOM_X && roomY == KEYCARD_ROOM_Y) {
+            drawAnimatedPickup(g2d, sprites.getKeycardSprite(), keycardRect, "LV.1");
+        }
+        if (!rationTaken && roomX == RATION_ROOM_X && roomY == RATION_ROOM_Y) {
+            drawAnimatedPickup(g2d, sprites.getRationSprite(), rationRect, "RATION");
+        }
         if (!hasItem && roomX == ITEM_ROOM_X && roomY == ITEM_ROOM_Y) {
-            drawAnimatedItem(g2d);
+            drawAnimatedPickup(g2d, sprites.getItemSprite(), itemRect, "DANE");
         }
 
-        // Kamyk / fala dźwiękowa
+        // 6. Kamyk / fala dźwiękowa, cięcia nożem, pociski, kamery
         if (activeDistraction != null) {
             activeDistraction.draw(g2d);
         }
-
-        // Efekty cięcia nożem i pociski
         for (SlashEffect slash : slashEffects) {
             slash.draw(g2d);
         }
         for (Bullet bullet : bullets) {
             bullet.draw(g2d);
         }
+        for (SecurityCamera cam : currentCameras()) {
+            cam.draw(g2d);
+        }
 
-        // Celownik zależny od wybranej broni
+        // 7. Celownik broni
         if (gameStarted && !gameOver && !gameWon && mouseInPanel) {
             drawWeaponReticle(g2d);
         }
 
-        // Strażnicy i gracz (sprite sheety 4 kierunki + klatki chodu)
+        // 8. Strażnicy i gracz
         for (Guard guard : currentGuards()) {
             guard.draw(g2d, sprites);
         }
         player.draw(g2d, sprites);
 
-        // Delikatny czerwony puls obramowania w trybie ALERT
+        // Czerwona pulsująca ramka w trybie ALERT
         if (alertMode && gameStarted && !gameOver && !gameWon) {
             int pulseAlpha = (int) (45 + 35 * Math.sin(worldAnimTime * 7.0));
             Stroke oldStroke = g2d.getStroke();
@@ -363,13 +512,16 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             g2d.setStroke(oldStroke);
         }
 
-        // HUD u góry i pasek ekwipunku u dołu
+        // 9. HUD u góry, komunikaty i pasek broni u dołu
         drawHud(g2d, mapWidth);
         if (gameStarted && !gameOver && !gameWon) {
             drawWeaponBar(g2d);
+            if (bannerTimer > 0.0) {
+                drawStatusBanner(g2d, mapWidth);
+            }
         }
 
-        // Ekran startowy, przegranej lub wygranej
+        // 10. Ekran startowy, przegranej lub wygranej
         if (!gameStarted) {
             drawStartScreen(g2d, mapWidth, mapHeight);
         } else if (gameOver) {
@@ -378,7 +530,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             drawEndScreen(g2d, mapWidth, mapHeight, "WYGRANA!", Color.GREEN);
         }
 
-        // Przycisk wyciszenia zawsze dostępny w prawym górnym rogu
         drawMuteButton(g2d);
     }
 
@@ -398,12 +549,11 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
-        // Odliczanie cooldownów broni
+        if (bannerTimer > 0.0) bannerTimer = Math.max(0.0, bannerTimer - dt);
         if (shootCooldown > 0.0) shootCooldown = Math.max(0.0, shootCooldown - dt);
         if (knifeCooldown > 0.0) knifeCooldown = Math.max(0.0, knifeCooldown - dt);
         if (pebbleCooldown > 0.0) pebbleCooldown = Math.max(0.0, pebbleCooldown - dt);
 
-        // Aktualizacja efektów cięcia nożem
         Iterator<SlashEffect> slashIt = slashEffects.iterator();
         while (slashIt.hasNext()) {
             SlashEffect s = slashIt.next();
@@ -411,7 +561,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             if (s.isFinished()) slashIt.remove();
         }
 
-        // Aktualizacja rzuconego kamyka
         if (activeDistraction != null) {
             activeDistraction.update(dt);
             if (activeDistraction.consumeJustLanded()) {
@@ -425,7 +574,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // Ruch gracza (ze znormalizowaną prędkością po skosie)
+        // Ruch gracza
         double dx = 0;
         double dy = 0;
         if (upPressed) dy -= 1;
@@ -456,10 +605,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
         // Zmiana pokojów (Prawo / Lewo)
         if (player.getX() > mapPixelWidth - player.getSize()) {
-            if (roomX < worldMaps[0].length - 1) {
+            if (roomX < ROOM_COLS - 1) {
                 roomX++;
                 currentMap = worldMaps[roomY][roomX];
-                player.setX(0);
+                player.setX(4);
                 onRoomChanged();
             } else {
                 player.setX(mapPixelWidth - player.getSize());
@@ -468,7 +617,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             if (roomX > 0) {
                 roomX--;
                 currentMap = worldMaps[roomY][roomX];
-                player.setX(mapPixelWidth - player.getSize());
+                player.setX(mapPixelWidth - player.getSize() - 4);
                 onRoomChanged();
             } else {
                 player.setX(0);
@@ -477,10 +626,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
         // Zmiana pokojów (Dół / Góra)
         if (player.getY() > mapPixelHeight - player.getSize()) {
-            if (roomY < worldMaps.length - 1) {
+            if (roomY < ROOM_ROWS - 1) {
                 roomY++;
                 currentMap = worldMaps[roomY][roomX];
-                player.setY(0);
+                player.setY(4);
                 onRoomChanged();
             } else {
                 player.setY(mapPixelHeight - player.getSize());
@@ -489,19 +638,35 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             if (roomY > 0) {
                 roomY--;
                 currentMap = worldMaps[roomY][roomX];
-                player.setY(mapPixelHeight - player.getSize());
+                player.setY(mapPixelHeight - player.getSize() - 4);
                 onRoomChanged();
             } else {
                 player.setY(0);
             }
         }
 
-        // Sprawdzenie zdobycia przedmiotu i dotarcia do wyjścia
+        // Przedmioty misji i wyjście
         Rectangle playerRect = player.getHitbox();
+
+        if (!hasKeycard && roomX == KEYCARD_ROOM_X && roomY == KEYCARD_ROOM_Y && playerRect.intersects(keycardRect)) {
+            hasKeycard = true;
+            unlockSecurityDoors();
+            soundManager.playPickup();
+            showBanner("ZDOBYTO KARTE LV.1 - DRZWI DO SERWEROWNI OTWARTE!", 3.5);
+        }
+
+        if (!rationTaken && roomX == RATION_ROOM_X && roomY == RATION_ROOM_Y && playerRect.intersects(rationRect)) {
+            if (player.heal(40)) {
+                rationTaken = true;
+                soundManager.playPickup();
+                showBanner("UZYTO RACJI ZYWNOSCIOWEJ (+40 HP)!", 2.5);
+            }
+        }
 
         if (!hasItem && roomX == ITEM_ROOM_X && roomY == ITEM_ROOM_Y && playerRect.intersects(itemRect)) {
             hasItem = true;
             soundManager.playPickup();
+            showBanner("ZDOBYTO TAJNE DANE! UCIECZKA DO WINDY EWAKUACYJNEJ!", 3.5);
         }
 
         if (hasItem && roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y && playerRect.intersects(exitRect)) {
@@ -512,8 +677,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
-        // Aktualizacja pocisków i sprawdzanie trafień
+        // Aktualizacja pocisków i trafień (w strażników, kamery lub gracza)
         List<Guard> guards = currentGuards();
+        List<SecurityCamera> cameras = currentCameras();
         Iterator<Bullet> bulletIt = bullets.iterator();
         while (bulletIt.hasNext()) {
             Bullet b = bulletIt.next();
@@ -532,6 +698,17 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                         break;
                     }
                 }
+                if (b.isActive()) {
+                    for (SecurityCamera cam : cameras) {
+                        if (cam.isAlive() && b.getHitbox().intersects(cam.getHitbox())) {
+                            cam.destroy();
+                            b.deactivate();
+                            soundManager.playHurt();
+                            showBanner("ZNISZCZONO KAMERE MONITORINGU!", 2.0);
+                            break;
+                        }
+                    }
+                }
             } else {
                 if (b.getHitbox().intersects(playerRect)) {
                     player.takeDamage(b.getDamage());
@@ -545,12 +722,19 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // Usunięcie pokonanych strażników
         guards.removeIf(g -> !g.isAlive());
 
-        // Aktualizacja strażników, wykrywanie gracza i obsługa trybu MGS ALERT
-        boolean anyGuardSeesPlayer = false;
-        // Iterujemy po kopii listy, bo triggerAlert może dodać posiłki
+        // Aktualizacja kamer monitoringu
+        boolean spottedThisFrame = false;
+        for (SecurityCamera cam : cameras) {
+            cam.update(dt);
+            if (cam.canSeePlayer(player, currentMap, TILE_SIZE)) {
+                spottedThisFrame = true;
+                triggerAlert(player.getCenterX(), player.getCenterY());
+            }
+        }
+
+        // Aktualizacja strażników i wykrywanie gracza
         List<Guard> snapshot = new ArrayList<>(guards);
         for (Guard guard : snapshot) {
             guard.update(step, player, currentMap, TILE_SIZE, bullets, soundManager);
@@ -559,7 +743,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             boolean touches = guard.checkCollision(player);
 
             if (sees) {
-                anyGuardSeesPlayer = true;
+                spottedThisFrame = true;
             }
             if (sees || touches) {
                 triggerAlert(player.getCenterX(), player.getCenterY());
@@ -571,9 +755,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // Odliczanie licznika MGS ALERT (spada, gdy żaden strażnik nie widzi gracza)
+        // Licznik MGS ALERT
         if (alertMode) {
-            if (anyGuardSeesPlayer) {
+            if (spottedThisFrame) {
                 alertTimer = ALERT_DURATION;
                 for (Guard g : guards) {
                     g.updateLastKnownPosition(player.getCenterX(), player.getCenterY());
@@ -586,7 +770,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // Sprawdzenie śmierci gracza (HP == 0)
         if (!player.isAlive()) {
             gameOver = true;
             soundManager.stopBackground();
@@ -606,10 +789,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                 bullets.add(new Bullet(px, py, mouseWorldX, mouseWorldY, true, 100));
                 soundManager.playGunshot();
                 shootCooldown = PISTOL_COOLDOWN_TIME;
-                // Głośny wystrzał uruchamia ALERT i wzywa posiłki!
                 triggerAlert(px, py);
             } else {
-                soundManager.playClick(); // pusty magazynek
+                soundManager.playClick();
             }
 
         } else if (selectedWeapon == WeaponType.KNIFE) {
@@ -620,7 +802,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             soundManager.playKnife();
             knifeCooldown = KNIFE_COOLDOWN_TIME;
 
-            // Cichy atak: poza trybem ALERT zabija 1 ciosem (100 dmg), w walce wymaga 2 ciosów (50 dmg)
             int knifeDamage = alertMode ? 50 : 100;
 
             for (Guard g : currentGuards()) {
@@ -695,7 +876,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     @Override
     public void keyTyped(KeyEvent e) {}
 
-    // --- Obsługa zdarzeń myszy (MouseListener + MouseMotionListener) ---
+    // --- Obsługa zdarzeń myszy ---
 
     private void updateMouseWorldPos(MouseEvent e) {
         mouseWorldX = (e.getX() - lastOffsetX) / lastScale;
@@ -708,7 +889,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (row < 0 || row >= currentMap.length || col < 0 || col >= currentMap[0].length) {
             return false;
         }
-        if (currentMap[row][col] == 1) {
+        if (isSolidTile(currentMap[row][col])) {
             return false;
         }
         return Math.hypot(worldX - player.getCenterX(), worldY - player.getCenterY()) <= PEBBLE_THROW_RANGE;
@@ -723,7 +904,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
-        // Kliknięcie przycisku wyciszenia AUDIO w prawym górnym rogu
         if (muteButtonRect.contains(mouseWorldX, mouseWorldY)) {
             soundManager.toggleMute();
             repaint();
@@ -744,7 +924,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
-        // Kliknięcie slotu broni na dolnym pasku
         if (slot1Rect.contains(mouseWorldX, mouseWorldY)) {
             selectedWeapon = WeaponType.PISTOL;
             soundManager.playClick();
@@ -762,7 +941,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
 
         if (mouseWorldY < 38) {
-            return; // nie używaj broni klikając w górny HUD
+            return;
         }
 
         useSelectedWeapon();
@@ -802,13 +981,17 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         lastFrameTime = System.nanoTime();
         soundManager.playClick();
         soundManager.startBackground();
+        showBanner("INFILTRACJA: ZDOBADZ KARTE LV.1 W KOSZARACH (NA DOL)", 3.5);
         repaint();
     }
 
     private void resetGame() {
         gameOver = false;
         gameWon = false;
+        hasKeycard = false;
         hasItem = false;
+        rationTaken = false;
+        bannerTimer = 0.0;
         alertMode = false;
         alertTimer = 0.0;
         shootCooldown = 0.0;
@@ -827,8 +1010,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         player.resetState(64, 64);
         roomX = 0;
         roomY = 0;
+        initWorldMaps();
         currentMap = worldMaps[roomY][roomX];
-        initAllRoomGuards();
+        initAllRoomEntities();
         lastFrameTime = System.nanoTime();
         soundManager.playClick();
         soundManager.startBackground();
@@ -856,7 +1040,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             g2d.drawLine(mx, my - 14, mx, my - 5);
             g2d.drawLine(mx, my + 5, mx, my + 14);
         } else if (selectedWeapon == WeaponType.KNIFE) {
-            // Zasięg cichego cięcia nożem wokół gracza
             int px = (int) Math.round(player.getCenterX());
             int py = (int) Math.round(player.getCenterY());
             g2d.setColor(new Color(140, 235, 255, 70));
@@ -884,30 +1067,59 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setStroke(oldStroke);
     }
 
-    private void drawAnimatedItem(Graphics2D g2d) {
-        BufferedImage itemImg = sprites.getItemSprite();
-        double centerX = itemRect.getCenterX();
-        double centerY = itemRect.getCenterY();
+    private void drawAnimatedPickup(Graphics2D g2d, BufferedImage sprite, Rectangle rect, String tag) {
+        double centerX = rect.getCenterX();
+        double centerY = rect.getCenterY();
 
-        double pulseScale = 1.15 + 0.15 * Math.sin(worldAnimTime * 4.5);
-        double tiltAngle = 0.18 * Math.sin(worldAnimTime * 3.0);
+        double pulseScale = 1.15 + 0.14 * Math.sin(worldAnimTime * 4.5);
+        double tiltAngle = 0.16 * Math.sin(worldAnimTime * 3.0);
 
         AffineTransform saved = g2d.getTransform();
         g2d.translate(centerX, centerY);
         g2d.rotate(tiltAngle);
         g2d.scale(pulseScale, pulseScale);
-        g2d.drawImage(itemImg, -itemRect.width / 2, -itemRect.height / 2, itemRect.width, itemRect.height, null);
+        g2d.drawImage(sprite, -rect.width / 2, -rect.height / 2, rect.width, rect.height, null);
         g2d.setTransform(saved);
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 11));
+        FontMetrics fm = g2d.getFontMetrics();
+        int tx = (int) (centerX - fm.stringWidth(tag) / 2.0);
+        int ty = rect.y - 6;
+        g2d.setColor(Color.BLACK);
+        g2d.drawString(tag, tx + 1, ty + 1);
+        g2d.setColor(Color.WHITE);
+        g2d.drawString(tag, tx, ty);
+    }
+
+    private void drawStatusBanner(Graphics2D g2d, int mapWidth) {
+        float alpha = (float) Math.min(1.0, bannerTimer);
+        Composite saved = g2d.getComposite();
+        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+
+        g2d.setFont(new Font("Arial", Font.BOLD, 14));
+        FontMetrics fm = g2d.getFontMetrics();
+        int bw = fm.stringWidth(bannerMessage) + 28;
+        int bx = (mapWidth - bw) / 2;
+        int by = 46;
+
+        g2d.setColor(new Color(15, 22, 32, 215));
+        g2d.fillRoundRect(bx, by, bw, 28, 10, 10);
+        g2d.setColor(new Color(95, 235, 165));
+        g2d.drawRoundRect(bx, by, bw, 28, 10, 10);
+        g2d.setColor(Color.WHITE);
+        g2d.drawString(bannerMessage, bx + 14, by + 19);
+
+        g2d.setComposite(saved);
     }
 
     private void drawHud(Graphics2D g2d, int mapWidth) {
-        g2d.setColor(new Color(0, 0, 0, 190));
+        g2d.setColor(new Color(0, 0, 0, 195));
         g2d.fillRect(0, 0, mapWidth, 36);
 
-        // Pasek HP gracza po lewej
-        int hpBarX = 14;
+        // Pasek HP gracza
+        int hpBarX = 12;
         int hpBarY = 9;
-        int hpBarW = 110;
+        int hpBarW = 104;
         int hpBarH = 18;
         double hpRatio = player.getHp() / (double) Player.MAX_HP;
 
@@ -921,21 +1133,35 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setColor(Color.WHITE);
         g2d.drawRect(hpBarX, hpBarY, hpBarW, hpBarH);
 
-        g2d.setFont(new Font("Arial", Font.BOLD, 12));
-        g2d.drawString("HP " + player.getHp() + "/" + Player.MAX_HP, hpBarX + 20, hpBarY + 13);
+        g2d.setFont(new Font("Arial", Font.BOLD, 11));
+        g2d.drawString("HP " + player.getHp() + "/" + Player.MAX_HP, hpBarX + 18, hpBarY + 13);
 
-        // Pokój i cel misji
-        g2d.setFont(new Font("Arial", Font.BOLD, 14));
-        g2d.setColor(Color.WHITE);
-        String goal = hasItem ? "Cel: Wyjscie [1,1]!" : "Cel: Dane [1,0]";
-        g2d.drawString("Pokoj [" + roomX + "," + roomY + "]  |  " + goal, 140, 23);
+        // Nazwa aktualnej strefy + bieżący cel misji
+        g2d.setFont(new Font("Arial", Font.BOLD, 13));
+        g2d.setColor(new Color(145, 225, 255));
+        String roomLabel = ROOM_NAMES[roomY][roomX];
+        g2d.drawString(roomLabel, 128, 22);
+
+        FontMetrics fmRoom = g2d.getFontMetrics();
+        int goalX = 128 + fmRoom.stringWidth(roomLabel) + 12;
+
+        String goal;
+        if (!hasKeycard) {
+            goal = "| Cel: Karta LV.1 (Koszary)";
+        } else if (!hasItem) {
+            goal = "| Cel: Tajne Dane (Serwerownia)";
+        } else {
+            goal = "| Cel: Winda Ewakuacyjna!";
+        }
+        g2d.setColor(hasItem ? new Color(110, 245, 145) : Color.WHITE);
+        g2d.drawString(goal, goalX, 22);
 
         // Baner MGS ALERT (gdy aktywny)
         if (alertMode) {
             boolean flash = ((int) (worldAnimTime * 5.0) % 2 == 0);
-            int alertX = 530;
+            int alertX = 538;
             int alertY = 6;
-            int alertW = 166;
+            int alertW = 160;
             int alertH = 24;
             g2d.setColor(flash ? new Color(215, 35, 35) : new Color(150, 20, 20));
             g2d.fillRoundRect(alertX, alertY, alertW, alertH, 8, 8);
@@ -962,6 +1188,19 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                 ? "[3] KAMYK"
                 : String.format("[3] KAMYK %.1fs", pebbleCooldown);
         drawWeaponSlot(g2d, slot3Rect, WeaponType.PEBBLE, pebbleLabel, new Color(110, 240, 170));
+
+        // Ikona zdobytej Karty LV.1 na pasku dolnym
+        if (hasKeycard) {
+            int kx = 466;
+            int ky = 412;
+            g2d.setColor(new Color(20, 48, 70, 215));
+            g2d.fillRoundRect(kx, ky, 96, 28, 8, 8);
+            g2d.setColor(new Color(75, 210, 255));
+            g2d.drawRoundRect(kx, ky, 96, 28, 8, 8);
+            g2d.setFont(new Font("Arial", Font.BOLD, 12));
+            g2d.setColor(Color.WHITE);
+            g2d.drawString("KARTA LV.1", kx + 14, ky + 18);
+        }
     }
 
     private void drawWeaponSlot(Graphics2D g2d, Rectangle rect, WeaponType type, String label, Color accent) {
@@ -1008,21 +1247,23 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     }
 
     private void drawStartScreen(Graphics2D g2d, int mapWidth, int mapHeight) {
-        g2d.setColor(new Color(0, 0, 0, 210));
+        g2d.setColor(new Color(0, 0, 0, 215));
         g2d.fillRect(0, 0, mapWidth, mapHeight);
 
-        g2d.setFont(new Font("Arial", Font.BOLD, 44));
+        g2d.setFont(new Font("Arial", Font.BOLD, 42));
         g2d.setColor(new Color(90, 235, 140));
-        drawCenteredText(g2d, "STEALTH GAME", mapWidth, 108);
+        drawCenteredText(g2d, "STEALTH GAME", mapWidth, 95);
 
         g2d.setFont(new Font("Arial", Font.PLAIN, 16));
         g2d.setColor(Color.WHITE);
-        drawCenteredText(g2d, "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku", mapWidth, 155);
-        drawCenteredText(g2d, "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy atak z bliska)", mapWidth, 185);
-        drawCenteredText(g2d, "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu", mapWidth, 215);
-        drawCenteredText(g2d, "Wykrycie wlacza ALERT (15s) i wzywa posilki - ukryj sie lub zmien pokoj!", mapWidth, 248);
+        drawCenteredText(g2d, "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku", mapWidth, 140);
+        drawCenteredText(g2d, "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy z bliska)", mapWidth, 168);
+        drawCenteredText(g2d, "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu", mapWidth, 196);
+        drawCenteredText(g2d, "Uwazaj na kamery monitoringu! W Magazynie znajdziesz Racje (+40 HP).", mapWidth, 226);
         g2d.setColor(new Color(255, 225, 110));
-        drawCenteredText(g2d, "Cel: zdobadz tajne dane w [1,0] i ucieknij przez wyjscie w [1,1]", mapWidth, 278);
+        drawCenteredText(g2d, "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Winda Ewakuacyjna", mapWidth, 260);
+        g2d.setColor(new Color(165, 215, 255));
+        drawCenteredText(g2d, "Wykrycie uruchamia ALERT (15s) i wzywa posilki - ukryj sie za skrzyniami lub zmien pokoj!", mapWidth, 288);
 
         drawButton(g2d, actionButtonRect, "GRAJ", new Color(45, 175, 95), new Color(65, 210, 120));
     }
@@ -1037,8 +1278,10 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
         g2d.setFont(new Font("Arial", Font.PLAIN, 18));
         g2d.setColor(Color.WHITE);
-        String subtitle = gameOver ? "Straciles cale HP! Nacisnij R lub kliknij ponizej" : "Misja zakonczona sukcesem! Nacisnij R lub kliknij ponizej";
-        drawCenteredText(g2d, subtitle, mapWidth, 245);
+        String subtitle = gameOver
+                ? "Straciles cale HP! Nacisnij R lub kliknij ponizej"
+                : "Misja zakonczona sukcesem! Nacisnij R lub kliknij ponizej";
+        drawCenteredText(g2d, subtitle, mapWidth, 248);
 
         drawButton(g2d, actionButtonRect, "ZAGRAJ PONOWNIE", new Color(60, 120, 200), new Color(85, 150, 235));
     }
