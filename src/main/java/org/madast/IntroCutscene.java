@@ -457,10 +457,10 @@ public class IntroCutscene {
         g2d.setColor(new Color(26, 32, 28));
         g2d.drawRect(30, -13, 18, 28);
 
-        // Oznaczenie taktyczne na ogonie ("FOX-01")
-        g2d.setFont(new Font("Monospaced", Font.BOLD, 9));
-        g2d.setColor(new Color(185, 195, 165, 180));
-        g2d.drawString("FOX-01", 66, -1);
+        // Oznaczenie taktyczne na ogonie ("IO-1")
+        g2d.setFont(new Font("Monospaced", Font.BOLD, 10));
+        g2d.setColor(new Color(185, 195, 165, 200));
+        g2d.drawString("IO-1", 72, -1);
 
         // Główny wirnik (efekt rozmycia + szybko oscylujące łopaty)
         g2d.setColor(new Color(185, 205, 200, 55));

@@ -28,8 +28,8 @@ public class SoundManager {
     private static final String HELICOPTER_PATH = "/sounds/helicopter.wav";
     private static final String INTRO_MUSIC_PATH = "/sounds/intro_music.wav";
 
-    private static final float INTRO_MUSIC_BASE_DB = -2.0f;
-    private static final float HELICOPTER_BASE_DB = -3.0f;
+    private static final float INTRO_MUSIC_BASE_DB = 5.5f;
+    private static final float HELICOPTER_BASE_DB = -10.0f;
 
     private final Map<String, byte[]> soundCache = new HashMap<>();
     private Clip backgroundClip;
@@ -80,7 +80,7 @@ public class SoundManager {
         try (AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(data))) {
             backgroundClip = AudioSystem.getClip();
             backgroundClip.open(ais);
-            setClipVolume(backgroundClip, -6.0f); // lekko ciszej niż efekty zdarzeń
+            setClipVolume(backgroundClip, -12.0f); // zbalansowana muzyka w tle względem intra i efektów
         } catch (Exception ex) {
             System.err.println("Nie udało się uruchomić linii audio dla tła: " + ex.getMessage());
             backgroundClip = null;
@@ -222,35 +222,35 @@ public class SoundManager {
     }
 
     public void playAlert() {
-        playEffect(ALERT_PATH, 0.0f);
+        playEffect(ALERT_PATH, -10.0f);
     }
 
     public void playPickup() {
-        playEffect(PICKUP_PATH, -2.0f);
+        playEffect(PICKUP_PATH, -9.0f);
     }
 
     public void playWin() {
-        playEffect(WIN_PATH, -1.0f);
+        playEffect(WIN_PATH, -8.0f);
     }
 
     public void playPebble() {
-        playEffect(PEBBLE_PATH, -2.0f);
+        playEffect(PEBBLE_PATH, -9.0f);
     }
 
     public void playClick() {
-        playEffect(CLICK_PATH, -4.0f);
+        playEffect(CLICK_PATH, -11.0f);
     }
 
     public void playGunshot() {
-        playEffect(GUNSHOT_PATH, -1.0f);
+        playEffect(GUNSHOT_PATH, -15.0f);
     }
 
     public void playKnife() {
-        playEffect(KNIFE_PATH, -2.0f);
+        playEffect(KNIFE_PATH, -10.0f);
     }
 
     public void playHurt() {
-        playEffect(HURT_PATH, -1.0f);
+        playEffect(HURT_PATH, -11.0f);
     }
 
     /**
