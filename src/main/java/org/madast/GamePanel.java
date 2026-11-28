@@ -61,8 +61,14 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private boolean hasKeycard = false;
     private boolean hasItem = false;
     private boolean rationTaken = false;
+    private boolean ration2Taken = false;
     private String bannerMessage = "";
     private double bannerTimer = 0.0;
+
+    // Statystyki misji dla ekranu/cutscenki końcowej MGS
+    private double missionTimeSec = 0.0;
+    private int alertCount = 0;
+    private int guardsNeutralized = 0;
 
     // System alarmu MGS (ALERT + posiłki)
     private boolean alertMode = false;
@@ -110,19 +116,24 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private static final int RATION_ROOM_Y = 0;
     private final Rectangle rationRect = new Rectangle(5 * TILE_SIZE + 16, 1 * TILE_SIZE + 16, 32, 32);
 
+    // Dodatkowa Racja żywnościowa (+40 HP) -> Punkt Medyczny [2, 1]
+    private static final int RATION2_ROOM_X = 2;
+    private static final int RATION2_ROOM_Y = 1;
+    private final Rectangle ration2Rect = new Rectangle(11 * TILE_SIZE + 16, 3 * TILE_SIZE + 16, 32, 32);
+
     // Tajne dane Metal Gear -> Serwerownia [2, 0]
     private static final int ITEM_ROOM_X = 2;
     private static final int ITEM_ROOM_Y = 0;
     private final Rectangle itemRect = new Rectangle(11 * TILE_SIZE + 16, 2 * TILE_SIZE + 16, 32, 32);
 
-    // Winda ewakuacyjna -> Winda [2, 1]
-    private static final int EXIT_ROOM_X = 2;
-    private static final int EXIT_ROOM_Y = 1;
-    private final Rectangle exitRect = new Rectangle(11 * TILE_SIZE, 3 * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    // Strefa ewakuacji helikopterem IO-1 -> Lądowisko 'H' [0, 0]
+    private static final int EXIT_ROOM_X = 0;
+    private static final int EXIT_ROOM_Y = 0;
+    private final Rectangle exitRect = new Rectangle(3 * TILE_SIZE, 3 * TILE_SIZE, TILE_SIZE, TILE_SIZE);
 
     private static final String[][] ROOM_NAMES = {
             {"LADOWISKO", "MAGAZYN", "SERWEROWNIA"},
-            {"KOSZARY", "KORYTARZ OCHRONY", "WINDA EWAKUACYJNA"}
+            {"KOSZARY", "KORYTARZ OCHRONY", "PUNKT MEDYCZNY"}
     };
 
     private int[][][][] worldMaps;
@@ -291,11 +302,17 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         slashEffects.clear();
         activeDistraction = null;
         soundManager.playClick();
+
+        // Po powrocie z Tajnymi Danymi na Lądowisko [0,0]: płynny crossfade background -> win.wav!
+        if (hasItem && roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y) {
+            soundManager.startCrossfadeToWin();
+        }
     }
 
     private void clearAlertAndReinforcementsInAllRooms() {
         alertMode = false;
         alertTimer = 0.0;
+        soundManager.setAlertMusic(false);
         for (int ry = 0; ry < ROOM_ROWS; ry++) {
             for (int rx = 0; rx < ROOM_COLS; rx++) {
                 List<Guard> list = roomGuards[ry][rx];
@@ -313,7 +330,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         alertTimer = ALERT_DURATION;
 
         if (newlyTriggered) {
+            alertCount++;
             soundManager.playAlert();
+            soundManager.setAlertMusic(true);
             spawnReinforcements(targetX, targetY);
         }
 
@@ -365,6 +384,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private void endAlertMode() {
         alertMode = false;
         alertTimer = 0.0;
+        soundManager.setAlertMusic(false);
         List<Guard> guards = currentGuards();
         guards.removeIf(Guard::isReinforcement);
         for (Guard g : guards) {
@@ -412,7 +432,13 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.translate(offsetX, offsetY);
         g2d.scale(scale, scale);
 
-        // Cutscenka otwierająca MGSV - Akt I (nocny lot bokiem i napisy)
+        // Cutscenka końcowa (lot powrotny o świcie z rangą MGS) lub Akt I intra (nocny lot)
+        if (introCutscene.isVictoryFlightPhase()) {
+            introCutscene.drawVictoryFlightScene(g2d, mapWidth, mapHeight, sprites,
+                    mouseWorldX, mouseWorldY, mouseInPanel);
+            drawMuteButton(g2d);
+            return;
+        }
         if (introCutscene.isSideViewPhase()) {
             introCutscene.drawSideViewScene(g2d, mapWidth, mapHeight, sprites);
             drawMuteButton(g2d);
@@ -441,12 +467,25 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
-        // 2. Winda ewakuacyjna (w pokoju [2, 1])
-        if (roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y) {
-            BufferedImage exitImg = hasItem
-                    ? sprites.getExitOpenFrame(bgAnimFrame)
-                    : sprites.getExitLockedTile();
-            g2d.drawImage(exitImg, exitRect.x, exitRect.y, exitRect.width, exitRect.height, null);
+        // 2. Pulsujący sygnał ewakuacji na Lądowisku 'H' [0, 0], gdy gracz ma już Tajne Dane
+        if (hasItem && roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y && !introCutscene.isActive()) {
+            double pulse = 0.5 + 0.5 * Math.sin(worldAnimTime * 5.0);
+            int pad = (int) Math.round(4 + pulse * 6);
+            Stroke oldStroke = g2d.getStroke();
+            g2d.setStroke(new BasicStroke(2.5f));
+            g2d.setColor(new Color(80, 245, 130, (int) (130 + pulse * 110)));
+            g2d.drawOval(exitRect.x - pad, exitRect.y - pad, exitRect.width + pad * 2, exitRect.height + pad * 2);
+            g2d.setStroke(oldStroke);
+
+            g2d.setFont(new Font("Arial", Font.BOLD, 11));
+            String tag = "EWAKUACJA [H]";
+            FontMetrics fm = g2d.getFontMetrics();
+            int tx = exitRect.x + (exitRect.width - fm.stringWidth(tag)) / 2;
+            int ty = exitRect.y - 8;
+            g2d.setColor(Color.BLACK);
+            g2d.drawString(tag, tx + 1, ty + 1);
+            g2d.setColor(new Color(110, 255, 150));
+            g2d.drawString(tag, tx, ty);
         }
 
         // 3. Stożki widzenia kamer monitoringu i strażników
@@ -483,6 +522,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
         if (!rationTaken && roomX == RATION_ROOM_X && roomY == RATION_ROOM_Y) {
             drawAnimatedPickup(g2d, sprites.getRationSprite(), rationRect, "RATION");
+        }
+        if (!ration2Taken && roomX == RATION2_ROOM_X && roomY == RATION2_ROOM_Y) {
+            drawAnimatedPickup(g2d, sprites.getRationSprite(), ration2Rect, "RATION");
         }
         if (!hasItem && roomX == ITEM_ROOM_X && roomY == ITEM_ROOM_Y) {
             drawAnimatedPickup(g2d, sprites.getItemSprite(), itemRect, "DANE");
@@ -571,10 +613,14 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
+        // Płynne przenikanie muzyki (crossfade background.wav -> win.wav) działa zarówno w grze, jak i w ewakuacji
+        soundManager.updateAudioFades(dt);
+
         if (introCutscene.isActive()) {
             if (introCutscene.update(dt)) {
                 finishIntroCutscene();
             } else {
+                introCutscene.consumeJustEnteredVictoryFlight();
                 soundManager.setIntroAudioMix(
                         introCutscene.getIntroMusicLevel(),
                         introCutscene.getHelicopterLevel()
@@ -583,6 +629,8 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             repaint();
             return;
         }
+
+        missionTimeSec += dt;
 
         if (bannerTimer > 0.0) bannerTimer = Math.max(0.0, bannerTimer - dt);
         if (shootCooldown > 0.0) shootCooldown = Math.max(0.0, shootCooldown - dt);
@@ -698,17 +746,22 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
+        if (!ration2Taken && roomX == RATION2_ROOM_X && roomY == RATION2_ROOM_Y && playerRect.intersects(ration2Rect)) {
+            if (player.heal(40)) {
+                ration2Taken = true;
+                soundManager.playPickup();
+                showBanner("UZYTO DODATKOWEJ RACJI (+40 HP)!", 2.5);
+            }
+        }
+
         if (!hasItem && roomX == ITEM_ROOM_X && roomY == ITEM_ROOM_Y && playerRect.intersects(itemRect)) {
             hasItem = true;
             soundManager.playPickup();
-            showBanner("ZDOBYTO TAJNE DANE! UCIECZKA DO WINDY EWAKUACYJNEJ!", 3.5);
+            showBanner("ZDOBYTO TAJNE DANE! WROC NA LADOWISKO (H) PO HELIKOPTER IO-1!", 4.0);
         }
 
         if (hasItem && roomX == EXIT_ROOM_X && roomY == EXIT_ROOM_Y && playerRect.intersects(exitRect)) {
-            gameWon = true;
-            soundManager.stopBackground();
-            soundManager.playWin();
-            repaint();
+            startExtractionSequence();
             return;
         }
 
@@ -757,6 +810,11 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             }
         }
 
+        for (Guard g : guards) {
+            if (!g.isAlive()) {
+                guardsNeutralized++;
+            }
+        }
         guards.removeIf(g -> !g.isAlive());
 
         // Aktualizacja kamer monitoringu
@@ -808,6 +866,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (!player.isAlive()) {
             gameOver = true;
             soundManager.stopBackground();
+            soundManager.stopWinMusic();
         }
 
         repaint();
@@ -857,6 +916,11 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                     }
                 }
             }
+            for (Guard g : currentGuards()) {
+                if (!g.isAlive()) {
+                    guardsNeutralized++;
+                }
+            }
             currentGuards().removeIf(g -> !g.isAlive());
 
         } else if (selectedWeapon == WeaponType.PEBBLE) {
@@ -879,9 +943,16 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             startGame();
             return;
         }
+        if (introCutscene.isVictoryFlightPhase()) {
+            if (code == KeyEvent.VK_R
+                    || (introCutscene.isReplayButtonReady() && (code == KeyEvent.VK_ENTER || code == KeyEvent.VK_SPACE))) {
+                resetGame();
+            }
+            return;
+        }
         if (introCutscene.isActive()) {
             if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_ENTER || code == KeyEvent.VK_ESCAPE) {
-                finishIntroCutscene();
+                finishActiveCutscene();
             }
             return;
         }
@@ -958,8 +1029,16 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
 
+        if (introCutscene.isVictoryFlightPhase()) {
+            if (introCutscene.isReplayButtonReady()
+                    && introCutscene.getReplayButtonRect().contains(mouseWorldX, mouseWorldY)) {
+                resetGame();
+            }
+            return;
+        }
+
         if (introCutscene.isActive()) {
-            finishIntroCutscene();
+            finishActiveCutscene();
             return;
         }
 
@@ -1033,6 +1112,20 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         repaint();
     }
 
+    private void finishActiveCutscene() {
+        if (introCutscene.isExtractionMode()) {
+            introCutscene.skipToVictoryFlight();
+            introCutscene.consumeJustEnteredVictoryFlight();
+            soundManager.setIntroAudioMix(
+                    introCutscene.getIntroMusicLevel(),
+                    introCutscene.getHelicopterLevel()
+            );
+            repaint();
+        } else {
+            finishIntroCutscene();
+        }
+    }
+
     private void finishIntroCutscene() {
         introCutscene.skip();
         soundManager.stopIntroAudio();
@@ -1046,14 +1139,37 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         repaint();
     }
 
+    private void startExtractionSequence() {
+        clearAlertAndReinforcementsInAllRooms();
+        bullets.clear();
+        slashEffects.clear();
+        activeDistraction = null;
+        upPressed = false;
+        downPressed = false;
+        leftPressed = false;
+        rightPressed = false;
+        player.setX(START_X);
+        player.setY(START_Y);
+        lastFrameTime = System.nanoTime();
+        introCutscene.startExtraction(missionTimeSec, alertCount, guardsNeutralized, player.getHp());
+        soundManager.startExtractionAudio();
+        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
+        repaint();
+    }
+
     private void resetGame() {
         introCutscene.skip();
+        soundManager.stopBackground();
         soundManager.stopIntroAudio();
         gameOver = false;
         gameWon = false;
         hasKeycard = false;
         hasItem = false;
         rationTaken = false;
+        ration2Taken = false;
+        missionTimeSec = 0.0;
+        alertCount = 0;
+        guardsNeutralized = 0;
         bannerTimer = 0.0;
         alertMode = false;
         alertTimer = 0.0;
@@ -1078,7 +1194,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         initAllRoomEntities();
         lastFrameTime = System.nanoTime();
         soundManager.playClick();
-        soundManager.startBackground();
+        introCutscene.start();
+        soundManager.startIntroAudio();
+        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
         repaint();
     }
 
@@ -1214,7 +1332,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         } else if (!hasItem) {
             goal = "| Cel: Tajne Dane (Serwerownia)";
         } else {
-            goal = "| Cel: Winda Ewakuacyjna!";
+            goal = "| Cel: Ewakuacja na Ladowisku (H)!";
         }
         g2d.setColor(hasItem ? new Color(110, 245, 145) : Color.WHITE);
         g2d.drawString(goal, goalX, 22);
@@ -1322,9 +1440,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         drawCenteredText(g2d, "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku", mapWidth, 140);
         drawCenteredText(g2d, "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy z bliska)", mapWidth, 168);
         drawCenteredText(g2d, "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu", mapWidth, 196);
-        drawCenteredText(g2d, "Uwazaj na kamery monitoringu! W Magazynie znajdziesz Racje (+40 HP).", mapWidth, 226);
+        drawCenteredText(g2d, "Uwazaj na kamery! W Magazynie i Punkcie Medycznym znajdziesz Racje (+40 HP).", mapWidth, 226);
         g2d.setColor(new Color(255, 225, 110));
-        drawCenteredText(g2d, "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Winda Ewakuacyjna", mapWidth, 260);
+        drawCenteredText(g2d, "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Ewakuacja (Ladowisko H)", mapWidth, 260);
         g2d.setColor(new Color(165, 215, 255));
         drawCenteredText(g2d, "Wykrycie uruchamia ALERT (15s) i wzywa posilki - ukryj sie za skrzyniami lub zmien pokoj!", mapWidth, 288);
 

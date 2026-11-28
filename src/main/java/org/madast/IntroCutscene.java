@@ -25,12 +25,30 @@ public class IntroCutscene {
     private static final double HOVER_END = 24.2;
     private static final double TOTAL_DURATION = 26.0;
 
+    // Czasy sekwencji ewakuacji po powrocie z Tajnymi Danymi na Lądowisko 'H'
+    private static final double EXT_DESCENT_END = 2.0;
+    private static final double EXT_BOARD_TIME = 2.45;
+    private static final double EXT_HOVER_END = 3.15;
+    private static final double EXT_LIFTOFF_END = 5.2;
+
     // Środek kafelka 'H' (kolumna 3, wiersz 3 przy TILE_SIZE = 64)
     private static final double HELIPAD_X = 3 * 64 + 32.0;
     private static final double HELIPAD_Y = 3 * 64 + 32.0;
 
+    // Przycisk "ZAGRAJ PONOWNIE" wkomponowany w cutscenkę końcową
+    private final Rectangle replayButtonRect = new Rectangle(46, 336, 232, 42);
+
     private boolean active = false;
+    private boolean extractionMode = false;
+    private boolean enteredVictoryFlight = false;
+    private boolean justEnteredVictoryFlight = false;
     private double elapsed = 0.0;
+
+    // Statystyki misji wyświetlane w cutscence zwycięstwa (styl MGS)
+    private double missionTimeSec = 0.0;
+    private int alertCount = 0;
+    private int guardsNeutralized = 0;
+    private int remainingHp = 100;
 
     // Deterministyczne gwiazdy i chmury dla nocnego nieba (bez losowania co klatkę)
     private static final int[][] STARS = {
@@ -43,31 +61,91 @@ public class IntroCutscene {
 
     public void start() {
         this.active = true;
+        this.extractionMode = false;
+        this.enteredVictoryFlight = false;
+        this.justEnteredVictoryFlight = false;
         this.elapsed = 0.0;
+    }
+
+    public void startExtraction(double missionTimeSec, int alertCount, int guardsNeutralized, int remainingHp) {
+        this.active = true;
+        this.extractionMode = true;
+        this.enteredVictoryFlight = false;
+        this.justEnteredVictoryFlight = false;
+        this.elapsed = 0.0;
+        this.missionTimeSec = missionTimeSec;
+        this.alertCount = alertCount;
+        this.guardsNeutralized = guardsNeutralized;
+        this.remainingHp = remainingHp;
     }
 
     public void skip() {
         this.active = false;
+        this.enteredVictoryFlight = false;
+        this.justEnteredVictoryFlight = false;
         this.elapsed = TOTAL_DURATION;
+    }
+
+    /**
+     * Podczas odlotu z Lądowiska 'H' (Akt I ewakuacji) przeskakuje od razu do lotu powrotnego o świcie.
+     */
+    public void skipToVictoryFlight() {
+        if (active && extractionMode && !enteredVictoryFlight) {
+            elapsed = EXT_LIFTOFF_END;
+            enteredVictoryFlight = true;
+            justEnteredVictoryFlight = true;
+        }
     }
 
     public boolean isActive() {
         return active;
     }
 
-    /**
-     * Zwraca true, gdy trwa pełnoekranowy Akt I (nocny lot z profilu).
-     * W Akcie II (false) pod spodem rysowana jest już prawdziwa mapa pokoju [0,0] Lądowisko.
-     */
-    public boolean isSideViewPhase() {
-        return active && elapsed < ACT1_END;
+    public boolean isExtractionMode() {
+        return extractionMode;
     }
 
     /**
-     * Zwraca true w momencie, gdy Snake zeskoczył już na lądowisko 'H' i powinien być widoczny na mapie.
+     * Zwraca true, gdy trwa końcowy lot powrotny o świcie z napisem MISSION COMPLETE i rangą MGS.
+     */
+    public boolean isVictoryFlightPhase() {
+        return active && extractionMode && enteredVictoryFlight;
+    }
+
+    public boolean consumeJustEnteredVictoryFlight() {
+        if (justEnteredVictoryFlight) {
+            justEnteredVictoryFlight = false;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean isReplayButtonReady() {
+        return isVictoryFlightPhase() && (elapsed >= EXT_LIFTOFF_END + 1.0);
+    }
+
+    public Rectangle getReplayButtonRect() {
+        return replayButtonRect;
+    }
+
+    /**
+     * Zwraca true, gdy trwa pełnoekranowy Akt I intra (nocny lot z profilu).
+     * W Akcie II oraz podczas odlotu z 'H' (false) pod spodem rysowana jest mapa pokoju [0,0] Lądowisko.
+     */
+    public boolean isSideViewPhase() {
+        return active && !extractionMode && elapsed < ACT1_END;
+    }
+
+    /**
+     * Zwraca true, gdy Snake powinien być widoczny na lądowisku 'H':
+     * - podczas intra: po wysadzeniu (elapsed >= DROP_TIME)
+     * - podczas ewakuacji: zanim wejdzie na pokład IO-1 (elapsed < EXT_BOARD_TIME)
      */
     public boolean shouldShowPlayerOnHelipad() {
-        return !active || elapsed >= DROP_TIME;
+        if (!active) {
+            return true;
+        }
+        return extractionMode ? (elapsed < EXT_BOARD_TIME) : (elapsed >= DROP_TIME);
     }
 
     /**
@@ -75,7 +153,7 @@ public class IntroCutscene {
      * pełna głośność w Akcie I, a następnie płynny fade-out podczas zniżania i lądowania w Akcie II.
      */
     public float getIntroMusicLevel() {
-        if (!active) {
+        if (!active || extractionMode) {
             return 0.0f;
         }
         if (elapsed < ACT1_END) {
@@ -88,11 +166,24 @@ public class IntroCutscene {
 
     /**
      * Poziom głośności wirnika helikoptera (0.0 - 1.0):
-     * delikatny pomruk w tle w Akcie I, narastanie przy podejściu do 'H' i wyciszenie przy odlocie.
+     * delikatny pomruk w tle w Akcie I i w locie zwycięstwa, narastanie przy podejściu do 'H' i wyciszenie przy odlocie.
      */
     public float getHelicopterLevel() {
         if (!active) {
             return 0.0f;
+        }
+        if (extractionMode) {
+            if (enteredVictoryFlight) {
+                return 0.26f; // delikatny pomruk wirnika w tle pod muzyką zwycięstwa
+            }
+            if (elapsed < EXT_DESCENT_END) {
+                return (float) lerp(0.24, 0.42, clamp01(elapsed / EXT_DESCENT_END));
+            }
+            if (elapsed < EXT_HOVER_END) {
+                return 0.42f;
+            }
+            double u = clamp01((elapsed - EXT_HOVER_END) / (EXT_LIFTOFF_END - EXT_HOVER_END));
+            return (float) lerp(0.42, 0.26, u);
         }
         if (elapsed < ACT1_END) {
             return 0.26f;
@@ -109,13 +200,21 @@ public class IntroCutscene {
     }
 
     /**
-     * Aktualizuje czas cutscenki. Zwraca true w klatce, w której cutscenka się właśnie zakończyła.
+     * Aktualizuje czas cutscenki.
+     * Zwraca true wyłącznie gdy zakończyło się intro (ewakuacja przechodzi płynnie w zapętlony lot zwycięstwa).
      */
     public boolean update(double dt) {
         if (!active) {
             return false;
         }
         elapsed += dt;
+        if (extractionMode) {
+            if (!enteredVictoryFlight && elapsed >= EXT_LIFTOFF_END) {
+                enteredVictoryFlight = true;
+                justEnteredVictoryFlight = true;
+            }
+            return false;
+        }
         if (elapsed >= TOTAL_DURATION) {
             active = false;
             return true;
@@ -165,7 +264,7 @@ public class IntroCutscene {
         double bobY = Math.sin(elapsed * 2.5) * 8.0;
         double swayX = Math.cos(elapsed * 1.3) * 6.0;
         double pitch = Math.toRadians(-3.5 + Math.sin(elapsed * 2.1) * 1.8);
-        drawSideHelicopter(g2d, 565.0 + swayX, 212.0 + bobY, pitch, sprites);
+        drawSideHelicopter(g2d, 565.0 + swayX, 212.0 + bobY, pitch, sprites, false);
 
         // 6. Przednia warstwa chmur (lekka mgiełka przelatująca przed kadłubem)
         drawClouds(g2d, mapWidth, elapsed * 145.0, 0.14f, 275);
@@ -191,35 +290,39 @@ public class IntroCutscene {
     }
 
     /**
-     * Rysuje Akt II (widok z góry nad mapą [0,0] Lądowisko: zniżanie, podmuch wiatru, zrzut Snake'a i odlot).
+     * Rysuje przelot z widoku z góry nad mapą [0,0] Lądowisko:
+     * - tryb intro (Akt II): zniżanie, podmuch wiatru, zrzut Snake'a i odlot
+     * - tryb ewakuacji: przylot IO-1 po Snake'a z Tajnymi Danymi, wejście na pokład i odlot
      */
     public void drawTopDownDropOverlay(Graphics2D g2d, int mapWidth, int mapHeight) {
         Object oldAA = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        double phaseStart = extractionMode ? 0.0 : ACT1_END;
+        double descentEnd = extractionMode ? EXT_DESCENT_END : DESCENT_END;
+        double hoverEnd = extractionMode ? EXT_HOVER_END : HOVER_END;
+        double totalEnd = extractionMode ? EXT_LIFTOFF_END : TOTAL_DURATION;
 
         double heliX;
         double heliY;
         double altitude; // 0.0 = tuż nad ziemią, 1.0 = wysoko na niebie
         double headingRad;
 
-        if (elapsed < DESCENT_END) {
-            // Podchodzenie z lewego górnego rogu na lądowisko 'H'
-            double u = clamp01((elapsed - ACT1_END) / (DESCENT_END - ACT1_END));
+        if (elapsed < descentEnd) {
+            double u = clamp01((elapsed - phaseStart) / (descentEnd - phaseStart));
             double ease = 1.0 - Math.pow(1.0 - u, 3.0);
             heliX = lerp(-120.0, HELIPAD_X, ease);
             heliY = lerp(-70.0, HELIPAD_Y, ease);
             altitude = lerp(0.85, 0.05, ease);
             headingRad = lerp(Math.toRadians(32.0), Math.toRadians(-12.0), ease);
-        } else if (elapsed < HOVER_END) {
-            // Zawis nad 'H' i wysadzenie Snake'a
-            double hoverT = elapsed - DESCENT_END;
+        } else if (elapsed < hoverEnd) {
+            double hoverT = elapsed - descentEnd;
             heliX = HELIPAD_X + Math.sin(hoverT * 5.0) * 2.5;
             heliY = HELIPAD_Y + Math.cos(hoverT * 4.2) * 2.0;
             altitude = 0.05;
             headingRad = Math.toRadians(-12.0 + Math.sin(hoverT * 3.0) * 2.0);
         } else {
-            // Wznoszenie i odlot w prawy górny róg
-            double u = clamp01((elapsed - HOVER_END) / (TOTAL_DURATION - HOVER_END));
+            double u = clamp01((elapsed - hoverEnd) / (totalEnd - hoverEnd));
             double ease = Math.pow(u, 2.2);
             heliX = lerp(HELIPAD_X, mapWidth + 180.0, ease);
             heliY = lerp(HELIPAD_Y, -140.0, ease);
@@ -245,43 +348,279 @@ public class IntroCutscene {
         // Rysowanie śmigłowca z góry (cień + kadłub + wirnik przez AffineTransform)
         drawTopDownHelicopter(g2d, heliX, heliY, altitude, headingRad);
 
-        // Napis końcowy MGSV w lewym górnym rogu (zanikający podczas zrzutu)
-        if (elapsed < 24.75) {
-            float alpha = computeFadeAlpha(elapsed, ACT1_END + 0.25, 24.75, 0.55, 0.65);
+        if (extractionMode) {
+            // Baner ewakuacji IO-1
+            float alpha = computeFadeAlpha(elapsed, 0.25, EXT_LIFTOFF_END - 0.35, 0.40, 0.45);
             if (alpha > 0.01f) {
                 Composite oldComp = g2d.getComposite();
                 g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-                g2d.setColor(new Color(0, 0, 0, 145));
-                g2d.fillRoundRect(26, 56, 290, 50, 6, 6);
-                g2d.setColor(new Color(210, 175, 70));
+                g2d.setColor(new Color(0, 0, 0, 155));
+                g2d.fillRoundRect(26, 56, 330, 50, 6, 6);
+                g2d.setColor(new Color(90, 235, 140));
                 g2d.fillRect(26, 56, 4, 50);
                 g2d.setFont(new Font("Monospaced", Font.BOLD, 12));
-                g2d.drawString("DROP ZONE // LADOWISKO", 38, 74);
+                g2d.drawString("EXTRACTION // IO-1 ON STATION", 38, 74);
                 g2d.setColor(Color.WHITE);
-                g2d.setFont(new Font("Arial", Font.BOLD, 17));
-                g2d.drawString("DIRECTED BY MARCIN STARZYK", 38, 96);
+                g2d.setFont(new Font("Arial", Font.BOLD, 16));
+                String status = (elapsed < EXT_BOARD_TIME)
+                        ? "TAJNE DANE ZABEZPIECZONE - PODCHODZENIE"
+                        : "SNAKE NA POKLADZIE - ODLOT Z BAZY!";
+                g2d.drawString(status, 38, 96);
                 g2d.setComposite(oldComp);
+            }
+
+            // Pasy filmowe wjeżdżające na starcie ewakuacji
+            int barHeight = (int) Math.round(44.0 * clamp01(elapsed / 0.55));
+            if (barHeight > 0) {
+                drawLetterbox(g2d, mapWidth, mapHeight, barHeight);
+            }
+
+            // Płynne wyciemnienie do lotu powrotnego o świcie pod koniec odlotu
+            if (elapsed > EXT_LIFTOFF_END - 0.55) {
+                float fade = (float) clamp01((elapsed - (EXT_LIFTOFF_END - 0.55)) / 0.55);
+                g2d.setColor(new Color(0, 0, 0, (int) (fade * 255)));
+                g2d.fillRect(0, 0, mapWidth, mapHeight);
+            }
+        } else {
+            // Napis końcowy MGSV w lewym górnym rogu (zanikający podczas zrzutu)
+            if (elapsed < 24.75) {
+                float alpha = computeFadeAlpha(elapsed, ACT1_END + 0.25, 24.75, 0.55, 0.65);
+                if (alpha > 0.01f) {
+                    Composite oldComp = g2d.getComposite();
+                    g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+                    g2d.setColor(new Color(0, 0, 0, 145));
+                    g2d.fillRoundRect(26, 56, 290, 50, 6, 6);
+                    g2d.setColor(new Color(210, 175, 70));
+                    g2d.fillRect(26, 56, 4, 50);
+                    g2d.setFont(new Font("Monospaced", Font.BOLD, 12));
+                    g2d.drawString("DROP ZONE // LADOWISKO", 38, 74);
+                    g2d.setColor(Color.WHITE);
+                    g2d.setFont(new Font("Arial", Font.BOLD, 17));
+                    g2d.drawString("DIRECTED BY MARCIN STARZYK", 38, 96);
+                    g2d.setComposite(oldComp);
+                }
+            }
+
+            // Czarne pasy filmowe zsuwające się płynnie pod koniec odlotu (24.9 - 26.0 s)
+            int barHeight = 44;
+            if (elapsed > TOTAL_DURATION - 1.1) {
+                double u = clamp01((elapsed - (TOTAL_DURATION - 1.1)) / 1.1);
+                barHeight = (int) Math.round(44.0 * (1.0 - u * u));
+            }
+            if (barHeight > 0) {
+                drawLetterbox(g2d, mapWidth, mapHeight, barHeight);
+            }
+
+            // Płynne rozjaśnienie na starcie Aktu II (21.0 - 21.5 s)
+            if (elapsed < ACT1_END + 0.50) {
+                float fade = (float) Math.max(0.0, 1.0 - (elapsed - ACT1_END) / 0.50);
+                g2d.setColor(new Color(0, 0, 0, (int) (fade * 255)));
+                g2d.fillRect(0, 0, mapWidth, mapHeight);
             }
         }
 
-        // Czarne pasy filmowe zsuwające się płynnie pod koniec odlotu (24.9 - 26.0 s)
-        int barHeight = 44;
-        if (elapsed > TOTAL_DURATION - 1.1) {
-            double u = clamp01((elapsed - (TOTAL_DURATION - 1.1)) / 1.1);
-            barHeight = (int) Math.round(44.0 * (1.0 - u * u));
-        }
-        if (barHeight > 0) {
-            drawLetterbox(g2d, mapWidth, mapHeight, barHeight);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldAA);
+    }
+
+    /**
+     * Rysuje filmowy lot powrotny o świcie (zamiast statycznego ekranu WYGRANA!):
+     * wschodzące słońce, ciepłe chmury i góry w paralaksie, helikopter IO-1 ze Snake'em trzymającym
+     * Tajne Dane, napis MISSION COMPLETE, statystyki misji z rangą MGS (S/A/B/C) i przycisk ZAGRAJ PONOWNIE.
+     */
+    public void drawVictoryFlightScene(Graphics2D g2d, int mapWidth, int mapHeight, SpriteManager sprites,
+                                       double mouseWorldX, double mouseWorldY, boolean mouseInPanel) {
+        Object oldAA = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        double vt = Math.max(0.0, elapsed - EXT_LIFTOFF_END);
+
+        // 1. Niebo wschodu słońca (kontrast z nocnym intrem!)
+        LinearGradientPaint dawnSky = new LinearGradientPaint(
+                0, 44, 0, mapHeight - 44,
+                new float[]{0.0f, 0.36f, 0.72f, 1.0f},
+                new Color[]{
+                        new Color(22, 30, 56),
+                        new Color(88, 52, 76),
+                        new Color(214, 112, 62),
+                        new Color(246, 192, 102)
+                }
+        );
+        g2d.setPaint(dawnSky);
+        g2d.fillRect(0, 0, mapWidth, mapHeight);
+
+        // Wschodzące słońce nad horyzontem (po prawej)
+        int sunX = 685;
+        int sunY = 258;
+        g2d.setColor(new Color(255, 200, 110, 40));
+        g2d.fillOval(sunX - 105, sunY - 105, 210, 210);
+        g2d.setColor(new Color(255, 218, 130, 75));
+        g2d.fillOval(sunX - 65, sunY - 65, 130, 130);
+        g2d.setColor(new Color(255, 240, 185, 235));
+        g2d.fillOval(sunX - 34, sunY - 34, 68, 68);
+
+        // 2. Ciepłe góry w paralaksie
+        drawParallaxMountains(g2d, mapWidth, mapHeight, vt * 22.0, 296, 68, new Color(56, 36, 54));
+        drawParallaxMountains(g2d, mapWidth, mapHeight, vt * 48.0, 342, 54, new Color(34, 24, 38));
+
+        // 3. Złote chmury (tył)
+        drawTintedClouds(g2d, mapWidth, vt * 65.0, 0.25f, 118, new Color(255, 205, 150));
+
+        // 4. Helikopter IO-1 lecący w stronę wschodu słońca (ze Snake'em i Tajnymi Danymi!)
+        double bobY = Math.sin(vt * 2.4) * 7.5;
+        double swayX = Math.cos(vt * 1.2) * 5.0;
+        double pitch = Math.toRadians(-2.5 + Math.sin(vt * 2.0) * 1.6);
+        drawSideHelicopter(g2d, 598.0 + swayX, 194.0 + bobY, pitch, sprites, true);
+
+        // 5. Przednia mgiełka chmur
+        drawTintedClouds(g2d, mapWidth, vt * 125.0, 0.14f, 272, new Color(255, 220, 175));
+
+        // 6. Karta MISSION COMPLETE + statystyki MGS + ranga S/A/B/C
+        float panelAlpha = (float) clamp01((vt - 0.30) / 0.65);
+        if (panelAlpha > 0.01f) {
+            Composite oldComp = g2d.getComposite();
+            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, panelAlpha));
+
+            int bx = 46;
+            // Nagłówek MGSV
+            g2d.setColor(new Color(255, 210, 85));
+            g2d.fillRect(bx - 12, 66, 4, 54);
+            g2d.setFont(new Font("Monospaced", Font.BOLD, 12));
+            g2d.drawString("OPERATION: SHADOW FACILITY // IO-1 EXTRACTED", bx, 80);
+
+            g2d.setFont(new Font("Arial", Font.BOLD, 31));
+            g2d.setColor(new Color(0, 0, 0, 165));
+            g2d.drawString("MISSION COMPLETE", bx + 2, 114);
+            g2d.setColor(Color.WHITE);
+            g2d.drawString("MISSION COMPLETE", bx, 112);
+            g2d.setColor(new Color(255, 255, 255, 130));
+            g2d.fillRect(bx, 122, 336, 1);
+
+            // Panel wyników i rangi MGS
+            g2d.setColor(new Color(14, 18, 28, 195));
+            g2d.fillRoundRect(bx, 136, 336, 146, 10, 10);
+            g2d.setColor(new Color(255, 210, 95, 160));
+            g2d.drawRoundRect(bx, 136, 336, 146, 10, 10);
+
+            int totalSec = (int) Math.round(missionTimeSec);
+            String timeStr = String.format("%02d:%02d", totalSec / 60, totalSec % 60);
+
+            g2d.setFont(new Font("Monospaced", Font.BOLD, 13));
+            g2d.setColor(new Color(195, 210, 220));
+            g2d.drawString("CZAS MISJI:", bx + 16, 164);
+            g2d.drawString("ALARMY (ALERT):", bx + 16, 192);
+            g2d.drawString("STRAZNICY:", bx + 16, 220);
+            g2d.drawString("POZOSTALE HP:", bx + 16, 248);
+
+            g2d.setColor(Color.WHITE);
+            g2d.drawString(timeStr, bx + 154, 164);
+            g2d.setColor(alertCount == 0 ? new Color(110, 250, 145) : new Color(255, 170, 90));
+            g2d.drawString(String.valueOf(alertCount), bx + 154, 192);
+            g2d.setColor(Color.WHITE);
+            g2d.drawString(String.valueOf(guardsNeutralized), bx + 154, 220);
+            g2d.setColor(remainingHp >= 60 ? new Color(110, 250, 145) : new Color(255, 195, 90));
+            g2d.drawString(remainingHp + " / 100", bx + 154, 248);
+
+            // Pionowy separator + Ranga MGS po prawej stronie karty
+            g2d.setColor(new Color(255, 255, 255, 55));
+            g2d.drawLine(bx + 226, 150, bx + 226, 268);
+
+            String rank;
+            String codename;
+            Color rankColor;
+            if (alertCount == 0 && missionTimeSec <= 90.0) {
+                rank = "S";
+                codename = "FOXHOUND";
+                rankColor = new Color(255, 218, 72);
+            } else if (alertCount <= 1) {
+                rank = "A";
+                codename = "EAGLE";
+                rankColor = new Color(105, 245, 150);
+            } else if (alertCount <= 3) {
+                rank = "B";
+                codename = "PANTHER";
+                rankColor = new Color(105, 205, 255);
+            } else {
+                rank = "C";
+                codename = "SHARK";
+                rankColor = new Color(255, 148, 85);
+            }
+
+            g2d.setFont(new Font("Monospaced", Font.BOLD, 12));
+            g2d.setColor(new Color(200, 210, 215));
+            g2d.drawString("RANK", bx + 266, 162);
+
+            g2d.setFont(new Font("Arial", Font.BOLD, 64));
+            g2d.setColor(new Color(0, 0, 0, 160));
+            g2d.drawString(rank, bx + 260, 228);
+            g2d.setColor(rankColor);
+            g2d.drawString(rank, bx + 258, 226);
+
+            g2d.setFont(new Font("Monospaced", Font.BOLD, 13));
+            FontMetrics fmCode = g2d.getFontMetrics();
+            int codeX = bx + 281 - fmCode.stringWidth(codename) / 2;
+            g2d.drawString(codename, codeX, 256);
+
+            // Podpis reżysera pod kartą wyników
+            g2d.setFont(new Font("Monospaced", Font.BOLD, 12));
+            g2d.setColor(new Color(255, 232, 170));
+            g2d.drawString("DIRECTED BY MARCIN STARZYK  //  THANK YOU FOR PLAYING", bx, 308);
+
+            g2d.setComposite(oldComp);
         }
 
-        // Płynne rozjaśnienie na starcie Aktu II (21.0 - 21.5 s)
-        if (elapsed < ACT1_END + 0.50) {
-            float fade = (float) Math.max(0.0, 1.0 - (elapsed - ACT1_END) / 0.50);
+        // 7. Przycisk ZAGRAJ PONOWNIE (pojawia się płynnie po 1.0 s lotu)
+        if (isReplayButtonReady()) {
+            float btnAlpha = (float) clamp01((vt - 1.0) / 0.45);
+            Composite oldComp = g2d.getComposite();
+            g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, btnAlpha));
+
+            boolean hovered = mouseInPanel && replayButtonRect.contains(mouseWorldX, mouseWorldY);
+            g2d.setColor(hovered ? new Color(68, 210, 125) : new Color(42, 165, 92));
+            g2d.fillRoundRect(replayButtonRect.x, replayButtonRect.y, replayButtonRect.width, replayButtonRect.height, 12, 12);
+            g2d.setColor(Color.WHITE);
+            g2d.drawRoundRect(replayButtonRect.x, replayButtonRect.y, replayButtonRect.width, replayButtonRect.height, 12, 12);
+
+            g2d.setFont(new Font("Arial", Font.BOLD, 16));
+            String btnLabel = "ZAGRAJ PONOWNIE [R]";
+            FontMetrics fm = g2d.getFontMetrics();
+            int tx = replayButtonRect.x + (replayButtonRect.width - fm.stringWidth(btnLabel)) / 2;
+            int ty = replayButtonRect.y + (replayButtonRect.height + fm.getAscent() - fm.getDescent()) / 2;
+            g2d.drawString(btnLabel, tx, ty);
+
+            g2d.setComposite(oldComp);
+        }
+
+        // 8. Czarne pasy filmowe (bez napisu POMIN — zamiast tego info o restarcie)
+        g2d.setColor(Color.BLACK);
+        g2d.fillRect(0, 0, mapWidth, 44);
+        g2d.fillRect(0, mapHeight - 44, mapWidth, 44);
+        g2d.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        g2d.setColor(new Color(185, 195, 190));
+        String hint = "[R / KLIKNIJ ZAGRAJ PONOWNIE - NOWA MISJA]";
+        int hw = g2d.getFontMetrics().stringWidth(hint);
+        g2d.drawString(hint, mapWidth - hw - 18, mapHeight - 18);
+
+        // 9. Płynne rozjaśnienie po odlocie z Lądowiska 'H'
+        if (vt < 0.65) {
+            float fade = (float) Math.max(0.0, 1.0 - vt / 0.65);
             g2d.setColor(new Color(0, 0, 0, (int) (fade * 255)));
             g2d.fillRect(0, 0, mapWidth, mapHeight);
         }
 
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldAA);
+    }
+
+    private void drawTintedClouds(Graphics2D g2d, int width, double scroll, float alpha, int baseY, Color color) {
+        Composite old = g2d.getComposite();
+        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        g2d.setColor(color);
+        for (int i = 0; i < 5; i++) {
+            double cx = ((i * 230 - (scroll % 1150)) + 1150) % 1150 - 150;
+            int cy = baseY + (i % 3) * 32;
+            g2d.fillOval((int) cx, cy, 150, 28);
+            g2d.fillOval((int) cx + 35, cy - 12, 95, 26);
+        }
+        g2d.setComposite(old);
     }
 
     // ==================== ELEMENTY AKTU I ====================
@@ -336,19 +675,22 @@ public class IntroCutscene {
         g2d.setComposite(old);
     }
 
-    private void drawSideHelicopter(Graphics2D g2d, double cx, double cy, double pitchRad, SpriteManager sprites) {
+    private void drawSideHelicopter(Graphics2D g2d, double cx, double cy, double pitchRad,
+                                    SpriteManager sprites, boolean holdingData) {
         AffineTransform oldTx = g2d.getTransform();
         g2d.translate(cx, cy);
         g2d.rotate(pitchRad);
 
-        // Stożek reflektora przeszukującego w dół przed dziobem (w lewo)
-        Polygon beam = new Polygon(
-                new int[]{-68, -230, -145},
-                new int[]{18, 135, 145},
-                3
-        );
-        g2d.setPaint(new GradientPaint(-68, 18, new Color(220, 240, 255, 75), -190, 140, new Color(180, 220, 255, 0)));
-        g2d.fillPolygon(beam);
+        // Stożek reflektora przeszukującego w dół przed dziobem (w nocy podczas intra)
+        if (!holdingData) {
+            Polygon beam = new Polygon(
+                    new int[]{-68, -230, -145},
+                    new int[]{18, 135, 145},
+                    3
+            );
+            g2d.setPaint(new GradientPaint(-68, 18, new Color(220, 240, 255, 75), -190, 140, new Color(180, 220, 255, 0)));
+            g2d.fillPolygon(beam);
+        }
 
         // Płozy / podwozie
         g2d.setColor(new Color(24, 30, 28));
@@ -433,29 +775,22 @@ public class IntroCutscene {
         g2d.setColor(new Color(20, 28, 26));
         g2d.drawPolygon(windshield);
 
-        // Otwarte boczne drzwi transportowe z ciepłym światłem kabiny + NASZ SNAKE W ŚRODKU!
+        // Otwarte boczne drzwi transportowe z ciepłym światłem kabiny + SIEDZĄCY SNAKE NA PROGU!
         g2d.setColor(new Color(24, 20, 14));
         g2d.fillRect(-14, -14, 42, 30);
         g2d.setPaint(new GradientPaint(-14, -14, new Color(255, 175, 70, 95), -14, 16, new Color(255, 140, 40, 20)));
         g2d.fillRect(-13, -13, 40, 28);
 
-        // Rysujemy prawdziwego Naked Snake'a z player_sheet.png (animacja powiewającej bandany!)
-        int snakeFrame = ((int) (elapsed * 6.0)) % SpriteManager.WALK_FRAME_COUNT;
-        BufferedImage snakeImg = sprites.getPlayerFrame(Direction.LEFT, snakeFrame);
-        Object oldInterp = g2d.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
-        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g2d.drawImage(snakeImg, -6, -15, 32, 32, null);
-        if (oldInterp != null) {
-            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
-        }
-
-        // Rama drzwi + odsunięte drzwi z boku
+        // Rama drzwi + odsunięte drzwi z boku (pod nogami Snake'a, żeby buty zwisały na zewnątrz progu!)
         g2d.setColor(new Color(24, 30, 26));
         g2d.drawRect(-14, -14, 42, 30);
         g2d.setColor(new Color(56, 68, 60));
         g2d.fillRect(30, -13, 18, 28);
         g2d.setColor(new Color(26, 32, 28));
         g2d.drawRect(30, -13, 18, 28);
+
+        // Dedykowana poza siedzącego Naked Snake'a (nogi zwisające na krawędzi drzwi + powiewająca bandana!)
+        drawSeatedSnakeInDoor(g2d, sprites, holdingData);
 
         // Oznaczenie taktyczne na ogonie ("IO-1")
         g2d.setFont(new Font("Monospaced", Font.BOLD, 10));
@@ -472,6 +807,113 @@ public class IntroCutscene {
         g2d.fillRect((int) (4 - bladeSpan * 0.85), -44, (int) (bladeSpan * 1.7), 1);
 
         g2d.setTransform(oldTx);
+    }
+
+    /**
+     * Rysuje Naked Snake'a siedzącego spokojnie na krawędzi otwartych drzwi IO-1 (styl MGSV):
+     * nieruchomy tułów, nogi w butach bojowych zwisające nad płozą oraz powiewające na wietrze wstęgi bandany.
+     */
+    private void drawSeatedSnakeInDoor(Graphics2D g2d, SpriteManager sprites, boolean holdingData) {
+        Color outline = new Color(18, 22, 18);
+        Color camo = new Color(82, 104, 66);
+        Color camoDark = new Color(46, 60, 38);
+        Color gear = new Color(36, 42, 36);
+        Color skin = new Color(224, 174, 134);
+        Color hair = new Color(76, 51, 32);
+        Color beard = new Color(58, 39, 25);
+        Color bandana = new Color(64, 104, 54);
+        Color bandanaLight = new Color(102, 148, 86);
+        Color boot = new Color(28, 30, 28);
+
+        // Delikatny ruch stóp od pędu powietrza (bez chodzenia!)
+        int footSway = (int) Math.round(Math.sin(elapsed * 3.2) * 1.0);
+        // Dynamiczne falowanie wstęg bandany na silnym wietrze od wirnika
+        double w1 = Math.sin(elapsed * 10.5) * 2.2;
+        double w2 = Math.cos(elapsed * 9.0) * 2.0;
+
+        // 1. Powiewające wstęgi bandany (w prawo za głową, bo śmigłowiec leci w lewo!)
+        Stroke oldStroke = g2d.getStroke();
+        g2d.setStroke(new BasicStroke(3.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2d.setColor(outline);
+        g2d.drawLine(14, -7, 22, (int) (-8 + w1));
+        g2d.drawLine(14, -4, 21, (int) (-3 + w2));
+        g2d.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2d.setColor(bandana);
+        g2d.drawLine(14, -7, 22, (int) (-8 + w1));
+        g2d.setColor(bandanaLight);
+        g2d.drawLine(14, -4, 21, (int) (-3 + w2));
+        g2d.setStroke(oldStroke);
+
+        // 2. Zwisające nogi na krawędzi progu drzwi (nad płozą śmigłowca!)
+        // Uda oparte na progu
+        g2d.setColor(outline);
+        g2d.fillRoundRect(-1, 9, 13, 6, 3, 3);
+        g2d.setColor(camo);
+        g2d.fillRoundRect(0, 10, 11, 4, 2, 2);
+        // Tylna łydka + but zwisający na zewnątrz (y = 14..27)
+        g2d.setColor(outline);
+        g2d.fillRect(-3 + footSway, 13, 6, 10);
+        g2d.setColor(camoDark);
+        g2d.fillRect(-2 + footSway, 14, 4, 8);
+        g2d.setColor(boot);
+        g2d.fillRoundRect(-5 + footSway, 21, 7, 5, 2, 2);
+        // Przednia łydka + but zwisający na zewnątrz
+        g2d.setColor(outline);
+        g2d.fillRect(2 - footSway, 13, 6, 11);
+        g2d.setColor(camo);
+        g2d.fillRect(3 - footSway, 14, 4, 9);
+        g2d.setColor(boot);
+        g2d.fillRoundRect(0 - footSway, 22, 8, 5, 2, 2);
+
+        // 3. Nieruchomy tułów w mundurze Tiger Stripe + szelki taktyczne STABO
+        g2d.setColor(outline);
+        g2d.fillRoundRect(3, -1, 12, 13, 4, 4);
+        g2d.setColor(camo);
+        g2d.fillRoundRect(4, 0, 10, 11, 3, 3);
+        g2d.setColor(camoDark);
+        g2d.fillRect(5, 3, 7, 2);
+        g2d.setColor(gear);
+        g2d.fillRect(8, 0, 2, 10);  // szelka
+        g2d.fillRect(4, 9, 10, 2);  // pas
+
+        // Ramię spoczywające na kolanie (albo trzymające Tajne Dane!)
+        g2d.setColor(outline);
+        g2d.fillRoundRect(2, 2, 7, 9, 3, 3);
+        g2d.setColor(camo);
+        g2d.fillRoundRect(3, 3, 5, 6, 2, 2);
+        g2d.setColor(gear);
+        g2d.fillRect(2, 8, 5, 3); // rękawica
+
+        if (holdingData) {
+            // Świecące Tajne Dane trzymane na kolanach podczas lotu powrotnego!
+            Object oldInterp = g2d.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2d.drawImage(sprites.getItemSprite(), -7, 1, 13, 13, null);
+            if (oldInterp != null) {
+                g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, oldInterp);
+            }
+        }
+
+        // 4. Głowa Naked Snake'a profilem (patrzy w lewo, w kierunek lotu!)
+        g2d.setColor(outline);
+        g2d.fillRoundRect(3, -12, 12, 12, 4, 4);
+        // Twarz
+        g2d.setColor(skin);
+        g2d.fillRect(4, -9, 9, 8);
+        // Włosy (góra + mullet z tyłu)
+        g2d.setColor(hair);
+        g2d.fillRect(4, -11, 10, 3);
+        g2d.fillRect(10, -8, 4, 8);
+        // Broda i surowy wzrok
+        g2d.setColor(beard);
+        g2d.fillRect(4, -4, 6, 3);
+        g2d.setColor(outline);
+        g2d.fillRect(5, -6, 2, 1);
+        // Ikoniczna oliwkowa bandana MGS3 na czole
+        g2d.setColor(bandana);
+        g2d.fillRect(3, -9, 12, 3);
+        g2d.setColor(bandanaLight);
+        g2d.fillRect(4, -9, 10, 1);
     }
 
     private void drawMgsvCredits(Graphics2D g2d) {
