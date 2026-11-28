@@ -5,15 +5,12 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
-import java.awt.image.BufferedImage;
 
 /**
- * Filmowa cutscenka otwierająca w stylu Metal Gear Solid V:
- * - Akt I (0.0 - 6.8 s): nocny lot śmigłowcem z profilu (ze Snake'em w drzwiach) i napisami w stylu Kojimy
- *   ("EPISODE 01", "STARRING NAKED SNAKE", "DIRECTED BY MARCIN STARZYK").
- * - Akt II (6.8 - 10.5 s): płynny zrzut z widoku z góry prosto na lądowisko 'H' w pokoju [0,0],
- *   wysadzenie bohatera, odlot helikoptera i zsunięcie czarnych pasów filmowych wprost do rozgrywki.
- *
+ * Filmowa cutscenka otwierająca oraz końcowa w stylu Metal Gear Solid V:
+ * - Akt I (0.0 - 21.0 s): nocny lot śmigłowcem IO-1 z profilu (ze Snake'em w drzwiach) i napisami Kojimy.
+ * - Akt II (21.0 - 26.0 s): płynny zrzut z widoku z góry na Lądowisko 'H' w pokoju [0,0].
+ * - Ewakuacja: podjęcie Snake'a z 'H' i lot powrotny o świcie z rangą MGS.
  * Wykorzystuje animację pozycji, skali i obrotu (AffineTransform) oraz przenikania (AlphaComposite)
  * napędzaną przez główny javax.swing.Timer.
  */
@@ -41,7 +38,6 @@ public class IntroCutscene {
     private boolean active = false;
     private boolean extractionMode = false;
     private boolean enteredVictoryFlight = false;
-    private boolean justEnteredVictoryFlight = false;
     private double elapsed = 0.0;
 
     // Statystyki misji wyświetlane w cutscence zwycięstwa (styl MGS)
@@ -63,7 +59,6 @@ public class IntroCutscene {
         this.active = true;
         this.extractionMode = false;
         this.enteredVictoryFlight = false;
-        this.justEnteredVictoryFlight = false;
         this.elapsed = 0.0;
     }
 
@@ -71,7 +66,6 @@ public class IntroCutscene {
         this.active = true;
         this.extractionMode = true;
         this.enteredVictoryFlight = false;
-        this.justEnteredVictoryFlight = false;
         this.elapsed = 0.0;
         this.missionTimeSec = missionTimeSec;
         this.alertCount = alertCount;
@@ -82,7 +76,6 @@ public class IntroCutscene {
     public void skip() {
         this.active = false;
         this.enteredVictoryFlight = false;
-        this.justEnteredVictoryFlight = false;
         this.elapsed = TOTAL_DURATION;
     }
 
@@ -93,7 +86,6 @@ public class IntroCutscene {
         if (active && extractionMode && !enteredVictoryFlight) {
             elapsed = EXT_LIFTOFF_END;
             enteredVictoryFlight = true;
-            justEnteredVictoryFlight = true;
         }
     }
 
@@ -110,14 +102,6 @@ public class IntroCutscene {
      */
     public boolean isVictoryFlightPhase() {
         return active && extractionMode && enteredVictoryFlight;
-    }
-
-    public boolean consumeJustEnteredVictoryFlight() {
-        if (justEnteredVictoryFlight) {
-            justEnteredVictoryFlight = false;
-            return true;
-        }
-        return false;
     }
 
     public boolean isReplayButtonReady() {
@@ -211,7 +195,6 @@ public class IntroCutscene {
         if (extractionMode) {
             if (!enteredVictoryFlight && elapsed >= EXT_LIFTOFF_END) {
                 enteredVictoryFlight = true;
-                justEnteredVictoryFlight = true;
             }
             return false;
         }
@@ -258,7 +241,7 @@ public class IntroCutscene {
         drawDistantBaseLights(g2d, mapWidth, elapsed * 54.0);
 
         // 4. Przesuwające się chmury (tył)
-        drawClouds(g2d, mapWidth, elapsed * 75.0, 0.22f, 125);
+        drawClouds(g2d, elapsed * 75.0, 0.22f, 125);
 
         // 5. Helikopter z profilu (z naszym Snake'em w otwartych drzwiach!)
         double bobY = Math.sin(elapsed * 2.5) * 8.0;
@@ -267,7 +250,7 @@ public class IntroCutscene {
         drawSideHelicopter(g2d, 565.0 + swayX, 212.0 + bobY, pitch, sprites, false);
 
         // 6. Przednia warstwa chmur (lekka mgiełka przelatująca przed kadłubem)
-        drawClouds(g2d, mapWidth, elapsed * 145.0, 0.14f, 275);
+        drawClouds(g2d, elapsed * 145.0, 0.14f, 275);
 
         // 7. Napisy początkowe w stylu MGSV / Hideo Kojima
         drawMgsvCredits(g2d);
@@ -463,7 +446,7 @@ public class IntroCutscene {
         drawParallaxMountains(g2d, mapWidth, mapHeight, vt * 48.0, 342, 54, new Color(34, 24, 38));
 
         // 3. Złote chmury (tył)
-        drawTintedClouds(g2d, mapWidth, vt * 65.0, 0.25f, 118, new Color(255, 205, 150));
+        drawTintedClouds(g2d, vt * 65.0, 0.25f, 118, new Color(255, 205, 150));
 
         // 4. Helikopter IO-1 lecący w stronę wschodu słońca (ze Snake'em i Tajnymi Danymi!)
         double bobY = Math.sin(vt * 2.4) * 7.5;
@@ -472,7 +455,7 @@ public class IntroCutscene {
         drawSideHelicopter(g2d, 598.0 + swayX, 194.0 + bobY, pitch, sprites, true);
 
         // 5. Przednia mgiełka chmur
-        drawTintedClouds(g2d, mapWidth, vt * 125.0, 0.14f, 272, new Color(255, 220, 175));
+        drawTintedClouds(g2d, vt * 125.0, 0.14f, 272, new Color(255, 220, 175));
 
         // 6. Karta MISSION COMPLETE + statystyki MGS + ranga S/A/B/C
         float panelAlpha = (float) clamp01((vt - 0.30) / 0.65);
@@ -610,12 +593,12 @@ public class IntroCutscene {
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldAA);
     }
 
-    private void drawTintedClouds(Graphics2D g2d, int width, double scroll, float alpha, int baseY, Color color) {
+    private void drawTintedClouds(Graphics2D g2d, double scroll, float alpha, int baseY, Color color) {
         Composite old = g2d.getComposite();
         g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
         g2d.setColor(color);
         for (int i = 0; i < 5; i++) {
-            double cx = ((i * 230 - (scroll % 1150)) + 1150) % 1150 - 150;
+            double cx = ((i * 230 + (scroll % 1150)) % 1150) - 150;
             int cy = baseY + (i % 3) * 32;
             g2d.fillOval((int) cx, cy, 150, 28);
             g2d.fillOval((int) cx + 35, cy - 12, 95, 26);
@@ -630,7 +613,7 @@ public class IntroCutscene {
         path.moveTo(0, height);
         int step = 28;
         for (int x = 0; x <= width + step; x += step) {
-            double wx = x + scroll;
+            double wx = x - scroll;
             double h = Math.sin(wx * 0.0085) * (peakAmp * 0.55)
                     + Math.cos(wx * 0.021) * (peakAmp * 0.30)
                     + Math.sin(wx * 0.043) * (peakAmp * 0.15);
@@ -645,7 +628,7 @@ public class IntroCutscene {
     private void drawDistantBaseLights(Graphics2D g2d, int width, double scroll) {
         boolean blinkOn = ((int) (elapsed * 3.0) % 2) == 0;
         for (int i = 0; i < 4; i++) {
-            double wx = (i * 290 - (scroll % 1160) + 1160) % 1160 - 80;
+            double wx = ((i * 290 + (scroll % 1160)) % 1160) - 80;
             int ix = (int) wx;
             if (ix < -20 || ix > width + 20) continue;
             // Sylwetka masztu radarowego na wzgórzu
@@ -662,17 +645,8 @@ public class IntroCutscene {
         }
     }
 
-    private void drawClouds(Graphics2D g2d, int width, double scroll, float alpha, int baseY) {
-        Composite old = g2d.getComposite();
-        g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
-        g2d.setColor(new Color(145, 175, 195));
-        for (int i = 0; i < 5; i++) {
-            double cx = ((i * 230 - (scroll % 1150)) + 1150) % 1150 - 150;
-            int cy = baseY + (i % 3) * 32;
-            g2d.fillOval((int) cx, cy, 150, 28);
-            g2d.fillOval((int) cx + 35, cy - 12, 95, 26);
-        }
-        g2d.setComposite(old);
+    private void drawClouds(Graphics2D g2d, double scroll, float alpha, int baseY) {
+        drawTintedClouds(g2d, scroll, alpha, baseY, new Color(145, 175, 195));
     }
 
     private void drawSideHelicopter(Graphics2D g2d, double cx, double cy, double pitchRad,
@@ -826,7 +800,7 @@ public class IntroCutscene {
         Color boot = new Color(28, 30, 28);
 
         // Delikatny ruch stóp od pędu powietrza (bez chodzenia!)
-        int footSway = (int) Math.round(Math.sin(elapsed * 3.2) * 1.0);
+        int footSway = (int) Math.round(Math.sin(elapsed * 3.2));
         // Dynamiczne falowanie wstęg bandany na silnym wietrze od wirnika
         double w1 = Math.sin(elapsed * 10.5) * 2.2;
         double w2 = Math.cos(elapsed * 9.0) * 2.0;
@@ -863,7 +837,7 @@ public class IntroCutscene {
         g2d.setColor(camo);
         g2d.fillRect(3 - footSway, 14, 4, 9);
         g2d.setColor(boot);
-        g2d.fillRoundRect(0 - footSway, 22, 8, 5, 2, 2);
+        g2d.fillRoundRect(-footSway, 22, 8, 5, 2, 2);
 
         // 3. Nieruchomy tułów w mundurze Tiger Stripe + szelki taktyczne STABO
         g2d.setColor(outline);

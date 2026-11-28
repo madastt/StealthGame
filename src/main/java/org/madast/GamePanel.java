@@ -18,7 +18,6 @@ import java.util.List;
 public class GamePanel extends JComponent implements ActionListener, KeyListener, MouseListener, MouseMotionListener {
 
     // Typy kafelków na mapie
-    public static final int TILE_FLOOR = 0;
     public static final int TILE_WALL = 1;
     public static final int TILE_CRATE = 2;
     public static final int TILE_SERVER = 3;
@@ -109,12 +108,12 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     // Karta dostępu LV.1 -> Koszary [0, 1]
     private static final int KEYCARD_ROOM_X = 0;
     private static final int KEYCARD_ROOM_Y = 1;
-    private final Rectangle keycardRect = new Rectangle(1 * TILE_SIZE + 16, 5 * TILE_SIZE + 16, 32, 32);
+    private final Rectangle keycardRect = new Rectangle(TILE_SIZE + 16, 5 * TILE_SIZE + 16, 32, 32);
 
     // Racja żywnościowa (+40 HP) -> Magazyn [1, 0]
     private static final int RATION_ROOM_X = 1;
     private static final int RATION_ROOM_Y = 0;
-    private final Rectangle rationRect = new Rectangle(5 * TILE_SIZE + 16, 1 * TILE_SIZE + 16, 32, 32);
+    private final Rectangle rationRect = new Rectangle(5 * TILE_SIZE + 16, TILE_SIZE + 16, 32, 32);
 
     // Dodatkowa Racja żywnościowa (+40 HP) -> Punkt Medyczny [2, 1]
     private static final int RATION2_ROOM_X = 2;
@@ -620,7 +619,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             if (introCutscene.update(dt)) {
                 finishIntroCutscene();
             } else {
-                introCutscene.consumeJustEnteredVictoryFlight();
                 soundManager.setIntroAudioMix(
                         introCutscene.getIntroMusicLevel(),
                         introCutscene.getHelicopterLevel()
@@ -1115,7 +1113,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private void finishActiveCutscene() {
         if (introCutscene.isExtractionMode()) {
             introCutscene.skipToVictoryFlight();
-            introCutscene.consumeJustEnteredVictoryFlight();
             soundManager.setIntroAudioMix(
                     introCutscene.getIntroMusicLevel(),
                     introCutscene.getHelicopterLevel()
