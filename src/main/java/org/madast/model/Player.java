@@ -1,4 +1,6 @@
-package org.madast;
+package org.madast.model;
+
+import org.madast.media.SpriteManager;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;

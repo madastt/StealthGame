@@ -1,4 +1,4 @@
-package org.madast;
+package org.madast.model;
 
 public enum Direction {
     DOWN(0),

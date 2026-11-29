@@ -1,4 +1,4 @@
-package org.madast;
+package org.madast.model;
 
 import java.awt.*;
 import java.awt.geom.Arc2D;

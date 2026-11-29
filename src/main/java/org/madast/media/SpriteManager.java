@@ -1,4 +1,6 @@
-package org.madast;
+package org.madast.media;
+
+import org.madast.model.Direction;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;

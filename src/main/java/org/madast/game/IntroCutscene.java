@@ -1,4 +1,6 @@
-package org.madast;
+package org.madast.game;
+
+import org.madast.media.SpriteManager;
 
 import java.awt.*;
 import java.awt.geom.AffineTransform;

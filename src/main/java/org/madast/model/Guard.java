@@ -1,4 +1,7 @@
-package org.madast;
+package org.madast.model;
+
+import org.madast.media.SoundManager;
+import org.madast.media.SpriteManager;
 
 import java.awt.*;
 import java.awt.geom.Point2D;
@@ -188,7 +191,7 @@ public class Guard {
             if (cur[0] == gr && cur[1] == gc) { found = true; break; }
             for (int[] d : dirs) {
                 int nr = cur[0] + d[0], nc = cur[1] + d[1];
-                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !vis[nr][nc] && !GamePanel.isSolidTile(map[nr][nc])) {
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !vis[nr][nc] && !LevelData.isSolidTile(map[nr][nc])) {
                     vis[nr][nc] = true;
                     pr[nr][nc] = cur[0]; pc[nr][nc] = cur[1];
                     q.add(new int[]{nr, nc});
@@ -235,8 +238,8 @@ public class Guard {
         int ix = (int) Math.floor(nx), iy = (int) Math.floor(ny);
         int l = ix / tileSize, r = (ix + size - 1) / tileSize, t = iy / tileSize, b = (iy + size - 1) / tileSize;
         if (t < 0 || b >= map.length || l < 0 || r >= map[0].length) return false;
-        return !GamePanel.isSolidTile(map[t][l]) && !GamePanel.isSolidTile(map[t][r])
-                && !GamePanel.isSolidTile(map[b][l]) && !GamePanel.isSolidTile(map[b][r]);
+        return !LevelData.isSolidTile(map[t][l]) && !LevelData.isSolidTile(map[t][r])
+                && !LevelData.isSolidTile(map[b][l]) && !LevelData.isSolidTile(map[b][r]);
     }
 
     private Direction getFacingDirection() {

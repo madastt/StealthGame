@@ -1,4 +1,4 @@
-package org.madast;
+package org.madast.media;
 
 import javax.sound.sampled.*;
 import java.io.ByteArrayInputStream;

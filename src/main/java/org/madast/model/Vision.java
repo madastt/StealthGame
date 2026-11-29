@@ -1,4 +1,4 @@
-package org.madast;
+package org.madast.model;
 
 import java.awt.*;
 import java.awt.geom.Path2D;
@@ -32,7 +32,7 @@ public final class Vision {
 
         for (int r = r0; r <= r1; r++) {
             for (int c = c0; c <= c1; c++) {
-                if (GamePanel.isSolidTile(map[r][c])
+                if (LevelData.isSolidTile(map[r][c])
                         && new Rectangle(c * tileSize, r * tileSize, tileSize, tileSize).intersectsLine(x1, y1, x2, y2)) {
                     return false;
                 }
@@ -65,7 +65,7 @@ public final class Vision {
             double ry = sy + dy * d;
             int col = (int) Math.floor(rx / tileSize);
             int row = (int) Math.floor(ry / tileSize);
-            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || GamePanel.isSolidTile(map[row][col])) {
+            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || LevelData.isSolidTile(map[row][col])) {
                 return new Point2D.Double(lx, ly);
             }
             lx = rx;

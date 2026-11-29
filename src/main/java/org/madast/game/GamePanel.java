@@ -1,4 +1,8 @@
-package org.madast;
+package org.madast.game;
+
+import org.madast.media.SoundManager;
+import org.madast.media.SpriteManager;
+import org.madast.model.*;
 
 import javax.swing.*;
 import java.awt.*;
@@ -19,27 +23,17 @@ public class GamePanel extends JComponent implements ActionListener {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    public static final int TILE_WALL = 1, TILE_CRATE = 2, TILE_SERVER = 3,
-            TILE_LOCKED_DOOR = 4, TILE_HELIPAD = 5, TILE_HELIPAD_H = 6, TILE_OPEN_DOOR = 7, TILE_VENT = 8;
-
-    private static final int TILE_SIZE = 64, ROOM_ROWS = 2, ROOM_COLS = 3;
-    private static final int START_X = 3 * TILE_SIZE + 16, START_Y = 3 * TILE_SIZE + 16;
+    private static final int TILE = LevelData.TILE_SIZE;
+    private static final int START_X = 3 * TILE + 16, START_Y = 3 * TILE + 16;
     private static final double ALERT_DURATION = 15.0, PISTOL_CD = 0.40, KNIFE_CD = 0.35, PEBBLE_CD = 2.5;
     private static final double PEBBLE_RANGE = 320.0, KNIFE_RANGE = 66.0;
     private static final int MAX_REINFORCEMENTS = 2;
-
-    private static final String[][] ROOM_NAMES = {
-            {"LADOWISKO", "MAGAZYN", "SERWEROWNIA"},
-            {"KOSZARY", "KORYTARZ OCHRONY", "PUNKT MEDYCZNY"}
-    };
 
     private final SpriteManager sprites = new SpriteManager();
     private final SoundManager soundManager = new SoundManager();
     private final IntroCutscene introCutscene = new IntroCutscene();
     private final Player player = new Player(START_X, START_Y);
 
-    private final List<List<Guard>> roomGuards = new ArrayList<>();
-    private final List<List<SecurityCamera>> roomCameras = new ArrayList<>();
     private final List<Bullet> bullets = new ArrayList<>();
     private final List<SlashEffect> slashEffects = new ArrayList<>();
 
@@ -51,16 +45,18 @@ public class GamePanel extends JComponent implements ActionListener {
     };
 
     // Przedmioty misji i strefa ewakuacji 'H'
-    private final Rectangle keycardRect = new Rectangle(TILE_SIZE + 16, 5 * TILE_SIZE + 16, 32, 32);
-    private final Rectangle rationRect = new Rectangle(5 * TILE_SIZE + 16, TILE_SIZE + 16, 32, 32);
-    private final Rectangle ration2Rect = new Rectangle(11 * TILE_SIZE + 16, 3 * TILE_SIZE + 16, 32, 32);
-    private final Rectangle itemRect = new Rectangle(11 * TILE_SIZE + 16, 2 * TILE_SIZE + 16, 32, 32);
-    private final Rectangle exitRect = new Rectangle(3 * TILE_SIZE, 3 * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    private final Rectangle keycardRect = new Rectangle(TILE + 16, 5 * TILE + 16, 32, 32);
+    private final Rectangle rationRect = new Rectangle(5 * TILE + 16, TILE + 16, 32, 32);
+    private final Rectangle ration2Rect = new Rectangle(11 * TILE + 16, 3 * TILE + 16, 32, 32);
+    private final Rectangle itemRect = new Rectangle(11 * TILE + 16, 2 * TILE + 16, 32, 32);
+    private final Rectangle exitRect = new Rectangle(3 * TILE, 3 * TILE, TILE, TILE);
 
     private int[][][][] worldMaps;
-    private int roomX, roomY, bgAnimFrame, alertCount, guardsNeutralized;
     private int[][] currentMap;
+    private List<List<Guard>> roomGuards;
+    private List<List<SecurityCamera>> roomCameras;
 
+    private int roomX, roomY, bgAnimFrame, alertCount, guardsNeutralized;
     private long lastFrameTime = System.nanoTime();
     private double worldAnimTime, bannerTimer, alertTimer, shootCooldown, knifeCooldown, pebbleCooldown, missionTimeSec;
     private double lastScale = 1.0, mouseWorldX = -1, mouseWorldY = -1;
@@ -73,9 +69,8 @@ public class GamePanel extends JComponent implements ActionListener {
     private Distraction activeDistraction;
 
     public GamePanel() {
-        initWorldMaps();
-        currentMap = worldMaps[roomY][roomX];
-        setPreferredSize(new Dimension(currentMap[0].length * TILE_SIZE, currentMap.length * TILE_SIZE));
+        loadLevelState();
+        setPreferredSize(new Dimension(currentMap[0].length * TILE, currentMap.length * TILE));
         setFocusable(true);
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) { onKeyPressed(e.getKeyCode()); }
@@ -90,71 +85,20 @@ public class GamePanel extends JComponent implements ActionListener {
         };
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
-        initAllRoomEntities();
         new Timer(16, this).start();
     }
 
-    public static boolean isSolidTile(int tile) {
-        return tile == TILE_WALL || tile == TILE_CRATE || tile == TILE_SERVER || tile == TILE_LOCKED_DOOR;
-    }
-
-    private void initWorldMaps() {
-        worldMaps = new int[][][][]{
-                {   // [0,0] Lądowisko | [1,0] Magazyn | [2,0] Serwerownia
-                        {{1,1,1,1,1,1,1,1,1,1,1,1,1},{1,5,5,5,5,5,5,5,5,2,5,5,1},{1,5,5,5,5,5,5,5,5,2,5,5,0},
-                         {1,5,5,6,5,5,2,5,5,5,5,5,0},{1,5,5,5,5,5,2,5,5,5,5,5,1},{1,5,2,2,5,5,5,5,5,2,5,5,1},{1,1,1,1,1,1,0,0,1,1,1,1,1}},
-                        {{1,1,1,1,1,1,1,1,1,1,1,1,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{0,0,2,2,0,0,2,0,0,2,2,0,4},
-                         {0,0,0,8,0,0,0,0,0,0,0,0,4},{1,0,2,0,0,2,2,0,0,0,2,0,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{1,1,1,1,1,1,0,0,1,1,1,1,1}},
-                        {{1,1,1,1,1,1,1,1,1,1,1,1,1},{1,0,0,3,3,0,0,0,3,3,0,0,1},{4,0,0,0,0,0,0,0,0,0,0,0,1},
-                         {4,0,3,0,0,3,0,0,3,8,0,0,1},{1,0,3,0,0,0,0,0,0,0,3,0,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{1,1,1,1,1,1,4,4,1,1,1,1,1}}
-                },
-                {   // [0,1] Koszary | [1,1] Korytarz Ochrony | [2,1] Punkt Medyczny
-                        {{1,1,1,1,1,1,0,0,1,1,1,1,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{1,0,2,2,0,1,1,0,0,2,0,0,0},
-                         {1,0,0,0,0,1,0,0,0,2,0,0,0},{1,0,2,8,0,1,0,0,0,0,0,0,1},{1,0,0,0,0,0,0,0,2,2,0,0,1},{1,1,1,1,1,1,1,1,1,1,1,1,1}},
-                        {{1,1,1,1,1,1,0,0,1,1,1,1,1},{1,0,0,0,2,0,0,0,2,0,0,0,1},{0,0,0,0,0,0,0,0,0,0,0,0,0},
-                         {0,0,1,1,0,0,2,0,0,1,1,0,0},{1,0,0,0,0,0,0,0,0,0,0,0,1},{1,0,0,3,0,0,0,0,0,3,8,0,1},{1,1,1,1,1,1,1,1,1,1,1,1,1}},
-                        {{1,1,1,1,1,1,4,4,1,1,1,1,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{0,0,2,0,0,1,1,0,0,2,0,0,1},
-                         {0,0,2,0,0,0,0,8,0,0,0,0,1},{1,0,0,0,0,1,1,0,0,2,0,0,1},{1,0,0,0,0,0,0,0,0,0,0,0,1},{1,1,1,1,1,1,1,1,1,1,1,1,1}}
-                }
-        };
-    }
-
-    private int roomIndex(int rx, int ry) { return ry * ROOM_COLS + rx; }
-
-    private void initAllRoomEntities() {
-        roomGuards.clear();
-        roomCameras.clear();
-        for (int i = 0; i < ROOM_ROWS * ROOM_COLS; i++) {
-            roomGuards.add(new ArrayList<>());
-            roomCameras.add(new ArrayList<>());
-        }
-        roomGuards.get(roomIndex(1, 0)).add(new Guard(128, 192, 640, 192));
-        roomGuards.get(roomIndex(1, 0)).add(new Guard(512, 64, 512, 320));
-        roomGuards.get(roomIndex(2, 0)).add(new Guard(192, 128, 640, 128));
-        roomCameras.get(roomIndex(2, 0)).add(new SecurityCamera(6 * TILE_SIZE + 32, TILE_SIZE + 10, 40.0, 140.0));
-        roomGuards.get(roomIndex(0, 1)).add(new Guard(256, 64, 256, 320));
-        roomGuards.get(roomIndex(0, 1)).add(new Guard(448, 256, 704, 256));
-        roomGuards.get(roomIndex(1, 1)).add(new Guard(128, 256, 640, 256));
-        roomCameras.get(roomIndex(1, 1)).add(new SecurityCamera(6 * TILE_SIZE + 32, 5 * TILE_SIZE + 54, -145.0, -35.0));
-        roomGuards.get(roomIndex(2, 1)).add(new Guard(256, 64, 256, 320));
-        roomGuards.get(roomIndex(2, 1)).add(new Guard(512, 64, 512, 320));
-    }
-
-    private void unlockSecurityDoors() {
-        for (int[][][] row : worldMaps) {
-            for (int[][] map : row) {
-                for (int[] tiles : map) {
-                    for (int c = 0; c < tiles.length; c++) {
-                        if (tiles[c] == TILE_LOCKED_DOOR) tiles[c] = TILE_OPEN_DOOR;
-                    }
-                }
-            }
-        }
+    private void loadLevelState() {
+        roomX = roomY = 0;
+        worldMaps = LevelData.createWorldMaps();
+        currentMap = worldMaps[roomY][roomX];
+        roomGuards = LevelData.createRoomGuards();
+        roomCameras = LevelData.createRoomCameras();
     }
 
     private void showBanner(String msg, double seconds) { bannerMessage = msg; bannerTimer = seconds; }
-    private List<Guard> currentGuards() { return roomGuards.get(roomIndex(roomX, roomY)); }
-    private List<SecurityCamera> currentCameras() { return roomCameras.get(roomIndex(roomX, roomY)); }
+    private List<Guard> currentGuards() { return roomGuards.get(LevelData.roomIndex(roomX, roomY)); }
+    private List<SecurityCamera> currentCameras() { return roomCameras.get(LevelData.roomIndex(roomX, roomY)); }
 
     private void onRoomChanged() {
         clearAlertAndReinforcements();
@@ -192,12 +136,7 @@ public class GamePanel extends JComponent implements ActionListener {
         int existing = (int) guards.stream().filter(Guard::isReinforcement).count();
         if (existing >= MAX_REINFORCEMENTS) return;
 
-        int[][] doors = (roomY == 0 && roomX == 0) ? new int[][]{{12 * TILE_SIZE, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}}
-                : (roomY == 0) ? new int[][]{{0, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}}
-                : (roomX == 0) ? new int[][]{{6 * TILE_SIZE, 0}, {12 * TILE_SIZE, 2 * TILE_SIZE}}
-                : (roomX == 1) ? new int[][]{{0, 2 * TILE_SIZE}, {12 * TILE_SIZE, 2 * TILE_SIZE}}
-                : new int[][]{{0, 2 * TILE_SIZE}, {0, 3 * TILE_SIZE}};
-
+        int[][] doors = LevelData.getReinforcementDoors(roomX, roomY);
         int first = Math.hypot(doors[0][0] - player.getX(), doors[0][1] - player.getY())
                 >= Math.hypot(doors[1][0] - player.getX(), doors[1][1] - player.getY()) ? 0 : 1;
         int[] order = {first, 1 - first};
@@ -220,11 +159,11 @@ public class GamePanel extends JComponent implements ActionListener {
 
     private boolean canMoveTo(double x, double y) {
         int ix = (int) Math.floor(x), iy = (int) Math.floor(y);
-        int l = ix / TILE_SIZE, r = (ix + player.getSize() - 1) / TILE_SIZE;
-        int t = iy / TILE_SIZE, b = (iy + player.getSize() - 1) / TILE_SIZE;
+        int l = ix / TILE, r = (ix + player.getSize() - 1) / TILE;
+        int t = iy / TILE, b = (iy + player.getSize() - 1) / TILE;
         if (t < 0 || b >= currentMap.length || l < 0 || r >= currentMap[0].length) return true;
-        return !isSolidTile(currentMap[t][l]) && !isSolidTile(currentMap[t][r])
-                && !isSolidTile(currentMap[b][l]) && !isSolidTile(currentMap[b][r]);
+        return !LevelData.isSolidTile(currentMap[t][l]) && !LevelData.isSolidTile(currentMap[t][r])
+                && !LevelData.isSolidTile(currentMap[b][l]) && !LevelData.isSolidTile(currentMap[b][r]);
     }
 
     // ==================== RYSOWANIE SCENY ====================
@@ -237,7 +176,7 @@ public class GamePanel extends JComponent implements ActionListener {
         g2d.fillRect(0, 0, getWidth(), getHeight());
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
-        int mapW = currentMap[0].length * TILE_SIZE, mapH = currentMap.length * TILE_SIZE;
+        int mapW = currentMap[0].length * TILE, mapH = currentMap.length * TILE;
         lastScale = Math.min((double) getWidth() / mapW, (double) getHeight() / mapH);
         lastOffsetX = (int) ((getWidth() - mapW * lastScale) / 2);
         lastOffsetY = (int) ((getHeight() - mapH * lastScale) / 2);
@@ -259,12 +198,12 @@ public class GamePanel extends JComponent implements ActionListener {
         for (int r = 0; r < currentMap.length; r++) {
             for (int c = 0; c < currentMap[0].length; c++) {
                 int tile = currentMap[r][c];
-                if (!isSolidTile(tile)) {
-                    BufferedImage img = (tile == TILE_HELIPAD) ? sprites.getHelipadAsphaltTile()
-                            : (tile == TILE_HELIPAD_H) ? sprites.getHelipadHTile()
-                            : (tile == TILE_OPEN_DOOR) ? sprites.getOpenDoorTile()
-                            : (tile == TILE_VENT) ? sprites.getFloorVentFrame(bgAnimFrame) : sprites.getFloorTile();
-                    g2d.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
+                if (!LevelData.isSolidTile(tile)) {
+                    BufferedImage img = (tile == LevelData.TILE_HELIPAD) ? sprites.getHelipadAsphaltTile()
+                            : (tile == LevelData.TILE_HELIPAD_H) ? sprites.getHelipadHTile()
+                            : (tile == LevelData.TILE_OPEN_DOOR) ? sprites.getOpenDoorTile()
+                            : (tile == LevelData.TILE_VENT) ? sprites.getFloorVentFrame(bgAnimFrame) : sprites.getFloorTile();
+                    g2d.drawImage(img, c * TILE, r * TILE, TILE, TILE, null);
                 }
             }
         }
@@ -282,18 +221,18 @@ public class GamePanel extends JComponent implements ActionListener {
         }
 
         // 3. Stożki widzenia kamer i strażników
-        for (SecurityCamera cam : currentCameras()) cam.drawVision(g2d, currentMap, TILE_SIZE);
-        for (Guard guard : currentGuards()) guard.drawVision(g2d, currentMap, TILE_SIZE);
+        for (SecurityCamera cam : currentCameras()) cam.drawVision(g2d, currentMap, TILE);
+        for (Guard guard : currentGuards()) guard.drawVision(g2d, currentMap, TILE);
 
         // 4. Przeszkody z tilesetu
         for (int r = 0; r < currentMap.length; r++) {
             for (int c = 0; c < currentMap[0].length; c++) {
                 int tile = currentMap[r][c];
-                if (isSolidTile(tile)) {
-                    BufferedImage img = (tile == TILE_CRATE) ? sprites.getCrateTile()
-                            : (tile == TILE_SERVER) ? sprites.getServerFrame(bgAnimFrame)
-                            : (tile == TILE_LOCKED_DOOR) ? sprites.getLockedDoorTile() : sprites.getWallTile();
-                    g2d.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, null);
+                if (LevelData.isSolidTile(tile)) {
+                    BufferedImage img = (tile == LevelData.TILE_CRATE) ? sprites.getCrateTile()
+                            : (tile == LevelData.TILE_SERVER) ? sprites.getServerFrame(bgAnimFrame)
+                            : (tile == LevelData.TILE_LOCKED_DOOR) ? sprites.getLockedDoorTile() : sprites.getWallTile();
+                    g2d.drawImage(img, c * TILE, r * TILE, TILE, TILE, null);
                 }
             }
         }
@@ -396,7 +335,7 @@ public class GamePanel extends JComponent implements ActionListener {
         Rectangle pRect = player.getHitbox();
         if (!hasKeycard && roomX == 0 && roomY == 1 && pRect.intersects(keycardRect)) {
             hasKeycard = true;
-            unlockSecurityDoors();
+            LevelData.unlockSecurityDoors(worldMaps);
             soundManager.playPickup();
             showBanner("ZDOBYTO KARTE LV.1 - DRZWI DO SERWEROWNI OTWARTE!", 3.5);
         }
@@ -431,16 +370,16 @@ public class GamePanel extends JComponent implements ActionListener {
     }
 
     private void handleRoomTransitions() {
-        int maxW = currentMap[0].length * TILE_SIZE, maxH = currentMap.length * TILE_SIZE, ps = player.getSize();
+        int maxW = currentMap[0].length * TILE, maxH = currentMap.length * TILE, ps = player.getSize();
         if (player.getX() > maxW - ps) {
-            if (roomX < ROOM_COLS - 1) { roomX++; player.setX(4); switchRoom(); }
+            if (roomX < LevelData.ROOM_COLS - 1) { roomX++; player.setX(4); switchRoom(); }
             else player.setX(maxW - ps);
         } else if (player.getX() < 0) {
             if (roomX > 0) { roomX--; player.setX(maxW - ps - 4); switchRoom(); }
             else player.setX(0);
         }
         if (player.getY() > maxH - ps) {
-            if (roomY < ROOM_ROWS - 1) { roomY++; player.setY(4); switchRoom(); }
+            if (roomY < LevelData.ROOM_ROWS - 1) { roomY++; player.setY(4); switchRoom(); }
             else player.setY(maxH - ps);
         } else if (player.getY() < 0) {
             if (roomY > 0) { roomY--; player.setY(maxH - ps - 4); switchRoom(); }
@@ -460,7 +399,7 @@ public class GamePanel extends JComponent implements ActionListener {
         Iterator<Bullet> it = bullets.iterator();
         while (it.hasNext()) {
             Bullet b = it.next();
-            b.update(dt, currentMap, TILE_SIZE);
+            b.update(dt, currentMap, TILE);
             if (!b.isActive()) { it.remove(); continue; }
             if (b.isFromPlayer()) {
                 for (Guard g : guards) {
@@ -486,14 +425,14 @@ public class GamePanel extends JComponent implements ActionListener {
         boolean spotted = false;
         for (SecurityCamera cam : cameras) {
             cam.update(dt);
-            if (cam.canSeePlayer(player, currentMap, TILE_SIZE)) {
+            if (cam.canSeePlayer(player, currentMap, TILE)) {
                 spotted = true;
                 triggerAlert(player.getCenterX(), player.getCenterY());
             }
         }
         for (Guard g : new ArrayList<>(guards)) {
-            g.update(step, player, currentMap, TILE_SIZE, bullets, soundManager);
-            boolean sees = g.canSeePlayer(player, currentMap, TILE_SIZE), touches = g.checkCollision(player);
+            g.update(step, player, currentMap, TILE, bullets, soundManager);
+            boolean sees = g.canSeePlayer(player, currentMap, TILE), touches = g.checkCollision(player);
             if (sees) spotted = true;
             if (sees || touches) triggerAlert(player.getCenterX(), player.getCenterY());
             if (touches && player.canTakeContactDamage()) {
@@ -584,9 +523,9 @@ public class GamePanel extends JComponent implements ActionListener {
     private void updateMousePos(MouseEvent e) { mouseWorldX = (e.getX() - lastOffsetX) / lastScale; mouseWorldY = (e.getY() - lastOffsetY) / lastScale; }
 
     private boolean canThrowTo(double wx, double wy) {
-        int col = (int) Math.floor(wx / TILE_SIZE), row = (int) Math.floor(wy / TILE_SIZE);
+        int col = (int) Math.floor(wx / TILE), row = (int) Math.floor(wy / TILE);
         return row >= 0 && row < currentMap.length && col >= 0 && col < currentMap[0].length
-                && !isSolidTile(currentMap[row][col])
+                && !LevelData.isSolidTile(currentMap[row][col])
                 && Math.hypot(wx - player.getCenterX(), wy - player.getCenterY()) <= PEBBLE_RANGE;
     }
 
@@ -671,10 +610,7 @@ public class GamePanel extends JComponent implements ActionListener {
         bullets.clear(); slashEffects.clear();
         clearInputs();
         player.resetState(START_X, START_Y);
-        roomX = roomY = 0;
-        initWorldMaps();
-        currentMap = worldMaps[roomY][roomX];
-        initAllRoomEntities();
+        loadLevelState();
         launchIntro();
     }
 
@@ -751,7 +687,7 @@ public class GamePanel extends JComponent implements ActionListener {
         g2d.drawString("HP " + player.getHp() + "/" + Player.MAX_HP, 30, 22);
 
         g2d.setFont(new Font("Arial", Font.BOLD, 13));
-        String room = ROOM_NAMES[roomY][roomX];
+        String room = LevelData.getRoomName(roomX, roomY);
         g2d.setColor(new Color(145, 225, 255)); g2d.drawString(room, 128, 22);
         String goal = !hasKeycard ? "| Cel: Karta LV.1 (Koszary)"
                 : (!hasItem ? "| Cel: Tajne Dane (Serwerownia)" : "| Cel: Ewakuacja na Ladowisku (H)!");
