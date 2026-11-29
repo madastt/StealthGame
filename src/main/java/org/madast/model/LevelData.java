@@ -4,13 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Definicje 6-pokojowej bazy (3x2), stałe kafelków oraz rozstawienie strażników i kamer.
+ * Definicje 6-pokojowej bazy (3x2), stałe kafelków, kolizja z mapą oraz rozstawienie strażników i kamer.
  */
 public final class LevelData {
 
     public static final int TILE_WALL = 1, TILE_CRATE = 2, TILE_SERVER = 3,
             TILE_LOCKED_DOOR = 4, TILE_HELIPAD = 5, TILE_HELIPAD_H = 6, TILE_OPEN_DOOR = 7, TILE_VENT = 8;
-
     public static final int TILE_SIZE = 64, ROOM_ROWS = 2, ROOM_COLS = 3;
 
     private static final String[][] ROOM_NAMES = {
@@ -24,13 +23,15 @@ public final class LevelData {
         return tile == TILE_WALL || tile == TILE_CRATE || tile == TILE_SERVER || tile == TILE_LOCKED_DOOR;
     }
 
-    public static int roomIndex(int rx, int ry) {
-        return ry * ROOM_COLS + rx;
+    public static boolean canMoveTo(double x, double y, int size, int[][] map, int tileSize, boolean allowOutside) {
+        int ix = (int) Math.floor(x), iy = (int) Math.floor(y);
+        int l = ix / tileSize, r = (ix + size - 1) / tileSize, t = iy / tileSize, b = (iy + size - 1) / tileSize;
+        if (t < 0 || b >= map.length || l < 0 || r >= map[0].length) return allowOutside;
+        return !isSolidTile(map[t][l]) && !isSolidTile(map[t][r]) && !isSolidTile(map[b][l]) && !isSolidTile(map[b][r]);
     }
 
-    public static String getRoomName(int rx, int ry) {
-        return ROOM_NAMES[ry][rx];
-    }
+    public static int roomIndex(int rx, int ry) { return ry * ROOM_COLS + rx; }
+    public static String getRoomName(int rx, int ry) { return ROOM_NAMES[ry][rx]; }
 
     public static int[][][][] createWorldMaps() {
         return new int[][][][]{
@@ -54,15 +55,11 @@ public final class LevelData {
     }
 
     public static void unlockSecurityDoors(int[][][][] worldMaps) {
-        for (int[][][] row : worldMaps) {
-            for (int[][] map : row) {
-                for (int[] tiles : map) {
-                    for (int c = 0; c < tiles.length; c++) {
+        for (int[][][] row : worldMaps)
+            for (int[][] map : row)
+                for (int[] tiles : map)
+                    for (int c = 0; c < tiles.length; c++)
                         if (tiles[c] == TILE_LOCKED_DOOR) tiles[c] = TILE_OPEN_DOOR;
-                    }
-                }
-            }
-        }
     }
 
     public static List<List<Guard>> createRoomGuards() {

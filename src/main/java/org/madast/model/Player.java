@@ -3,54 +3,31 @@ package org.madast.model;
 import org.madast.media.SpriteManager;
 
 import java.awt.*;
-import java.awt.image.BufferedImage;
 
+/**
+ * Gracz (Naked Snake): ruch, 4-kierunkowa animacja chodu, HP, amunicja i błyski efektów.
+ */
 public class Player {
-    public static final int MAX_HP = 100;
-    public static final int MAX_AMMO = 6;
 
-    private double x;
-    private double y;
-    private final int size = 32;
-
-    private int hp = MAX_HP;
-    private int ammo = MAX_AMMO;
-    private double damageFlashTimer = 0.0;
-    private double healFlashTimer = 0.0;
-    private double meleeDamageCooldown = 0.0;
-
-    private Direction direction = Direction.DOWN;
-    private int frameIndex = 0;
-    private double animTimer = 0.0;
+    public static final int MAX_HP = 100, MAX_AMMO = 6;
     private static final double FRAME_DURATION = 0.12;
+    private static final int SIZE = 32;
 
-    public Player(double startX, double startY) {
-        this.x = startX;
-        this.y = startY;
-    }
+    private double x, y, damageFlashTimer, healFlashTimer, meleeDamageCooldown, animTimer;
+    private int hp = MAX_HP, ammo = MAX_AMMO, frameIndex;
+    private Direction direction = Direction.DOWN;
 
-    /**
-     * Aktualizuje kierunek patrzenia (4 kierunki), klatki chodu oraz timery obrażeń.
-     */
+    public Player(double startX, double startY) { x = startX; y = startY; }
+
     public void updateAnimation(double dx, double dy, double dt) {
-        if (damageFlashTimer > 0.0) {
-            damageFlashTimer = Math.max(0.0, damageFlashTimer - dt);
-        }
-        if (healFlashTimer > 0.0) {
-            healFlashTimer = Math.max(0.0, healFlashTimer - dt);
-        }
-        if (meleeDamageCooldown > 0.0) {
-            meleeDamageCooldown = Math.max(0.0, meleeDamageCooldown - dt);
-        }
+        damageFlashTimer = Math.max(0.0, damageFlashTimer - dt);
+        healFlashTimer = Math.max(0.0, healFlashTimer - dt);
+        meleeDamageCooldown = Math.max(0.0, meleeDamageCooldown - dt);
 
-        boolean moving = (dx != 0 || dy != 0);
-        if (moving) {
-            if (Math.abs(dx) >= Math.abs(dy)) {
-                direction = (dx > 0) ? Direction.RIGHT : Direction.LEFT;
-            } else {
-                direction = (dy > 0) ? Direction.DOWN : Direction.UP;
-            }
-
+        if (dx != 0 || dy != 0) {
+            direction = Math.abs(dx) >= Math.abs(dy)
+                    ? (dx > 0 ? Direction.RIGHT : Direction.LEFT)
+                    : (dy > 0 ? Direction.DOWN : Direction.UP);
             animTimer += dt;
             if (animTimer >= FRAME_DURATION) {
                 animTimer -= FRAME_DURATION;
@@ -62,87 +39,45 @@ public class Player {
         }
     }
 
-    public void takeDamage(int amount) {
-        hp = Math.max(0, hp - amount);
-        damageFlashTimer = 0.25;
-    }
+    public void takeDamage(int amount) { hp = Math.max(0, hp - amount); damageFlashTimer = 0.25; }
 
     public boolean heal(int amount) {
-        if (hp >= MAX_HP) {
-            return false;
-        }
+        if (hp >= MAX_HP) return false;
         hp = Math.min(MAX_HP, hp + amount);
         healFlashTimer = 0.35;
         return true;
     }
 
-    public boolean canTakeContactDamage() {
-        return meleeDamageCooldown <= 0.0;
-    }
-
-    public void triggerContactDamageCooldown() {
-        meleeDamageCooldown = 0.85;
-    }
-
-    public boolean consumeAmmo() {
-        if (ammo > 0) {
-            ammo--;
-            return true;
-        }
-        return false;
-    }
-
-    public boolean isAlive() {
-        return hp > 0;
-    }
+    public boolean canTakeContactDamage() { return meleeDamageCooldown <= 0.0; }
+    public void triggerContactDamageCooldown() { meleeDamageCooldown = 0.85; }
+    public boolean consumeAmmo() { if (ammo <= 0) return false; ammo--; return true; }
+    public boolean isAlive() { return hp > 0; }
 
     public void resetState(double startX, double startY) {
-        this.x = startX;
-        this.y = startY;
-        this.hp = MAX_HP;
-        this.ammo = MAX_AMMO;
-        this.damageFlashTimer = 0.0;
-        this.healFlashTimer = 0.0;
-        this.meleeDamageCooldown = 0.0;
-        this.direction = Direction.DOWN;
-        this.frameIndex = 0;
-        this.animTimer = 0.0;
+        x = startX; y = startY; hp = MAX_HP; ammo = MAX_AMMO;
+        damageFlashTimer = healFlashTimer = meleeDamageCooldown = animTimer = 0.0;
+        direction = Direction.DOWN; frameIndex = 0;
     }
 
     public void draw(Graphics2D g2d, SpriteManager sprites) {
-        int ix = (int) Math.round(x);
-        int iy = (int) Math.round(y);
-        int drawSize = 40;
-        int offsetX = (size - drawSize) / 2;
-        int offsetY = (size - drawSize) / 2 - 2;
+        int ix = (int) Math.round(x), iy = (int) Math.round(y), drawSize = 40;
+        g2d.drawImage(sprites.getPlayerFrame(direction, frameIndex),
+                ix + (SIZE - drawSize) / 2, iy + (SIZE - drawSize) / 2 - 2, drawSize, drawSize, null);
 
-        BufferedImage frame = sprites.getPlayerFrame(direction, frameIndex);
-        g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
-
-        // Czerwona poświata przy obrażeniach lub zielona przy leczeniu (RATION)
-        if (damageFlashTimer > 0.0) {
-            g2d.setColor(new Color(255, 40, 40, 130));
-            g2d.fillOval(ix - 4, iy - 4, size + 8, size + 8);
-        } else if (healFlashTimer > 0.0) {
-            g2d.setColor(new Color(60, 240, 120, 120));
-            g2d.fillOval(ix - 4, iy - 4, size + 8, size + 8);
+        if (damageFlashTimer > 0.0 || healFlashTimer > 0.0) {
+            g2d.setColor(damageFlashTimer > 0.0 ? new Color(255, 40, 40, 130) : new Color(60, 240, 120, 120));
+            g2d.fillOval(ix - 4, iy - 4, SIZE + 8, SIZE + 8);
         }
     }
 
-    public Rectangle getHitbox() {
-        return new Rectangle((int) Math.round(x), (int) Math.round(y), size, size);
-    }
-
-    public double getCenterX() { return x + size / 2.0; }
-    public double getCenterY() { return y + size / 2.0; }
-
+    public Rectangle getHitbox() { return new Rectangle((int) Math.round(x), (int) Math.round(y), SIZE, SIZE); }
+    public double getCenterX() { return x + SIZE / 2.0; }
+    public double getCenterY() { return y + SIZE / 2.0; }
     public double getX() { return x; }
     public void setX(double x) { this.x = x; }
-
     public double getY() { return y; }
     public void setY(double y) { this.y = y; }
-
-    public int getSize() { return size; }
+    public int getSize() { return SIZE; }
     public double getSpeed() { return 4.0; }
     public int getHp() { return hp; }
     public int getAmmo() { return ammo; }
