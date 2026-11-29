@@ -15,8 +15,8 @@ public class Bullet {
     private final int damage;
     private boolean active = true;
 
-    private static final double PLAYER_BULLET_SPEED = 560.0; // px/s
-    private static final double GUARD_BULLET_SPEED = 360.0;  // px/s (można unikać!)
+    private static final double PLAYER_BULLET_SPEED = 560.0;
+    private static final double GUARD_BULLET_SPEED = 360.0;
     private static final int RADIUS = 4;
 
     public Bullet(double startX, double startY, double targetX, double targetY, boolean fromPlayer, int damage) {
@@ -43,7 +43,6 @@ public class Bullet {
         if (!active) {
             return;
         }
-        // Dzielimy ruch na małe kroki, żeby szybki pocisk nie przeleciał przez ścianę
         int subSteps = 3;
         double subDt = dt / subSteps;
         for (int i = 0; i < subSteps; i++) {

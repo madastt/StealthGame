@@ -142,7 +142,6 @@ public class Player {
 
     public int getSize() { return size; }
     public double getSpeed() { return 4.0; }
-    public Direction getDirection() { return direction; }
     public int getHp() { return hp; }
     public int getAmmo() { return ammo; }
 }

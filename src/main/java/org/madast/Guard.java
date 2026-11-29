@@ -1,7 +1,6 @@
 package org.madast;
 
 import java.awt.*;
-import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -99,7 +98,7 @@ public class Guard {
             double gx = getCenterX(), gy = getCenterY(), px = player.getCenterX(), py = player.getCenterY();
             double dist = Math.hypot(px - gx, py - gy);
 
-            if (dist <= SHOOT_RANGE && hasLineOfSight(gx, gy, px, py, map, tileSize)) {
+            if (dist <= SHOOT_RANGE && Vision.hasLineOfSight(gx, gy, px, py, map, tileSize)) {
                 lastKnownX = px; lastKnownY = py;
                 searchingAtSpot = false; searchTime = 0.0;
                 double aim = normalizeAngle(Math.toDegrees(Math.atan2(py - gy, px - gx)));
@@ -153,7 +152,7 @@ public class Guard {
             turning = true;
         } else {
             double mx = tx, my = ty;
-            if (!hasLineOfSight(getCenterX(), getCenterY(), tx + size / 2.0, ty + size / 2.0, map, tileSize)) {
+            if (!Vision.hasLineOfSight(getCenterX(), getCenterY(), tx + size / 2.0, ty + size / 2.0, map, tileSize)) {
                 Point2D.Double wp = findNextWaypoint(tx + size / 2.0, ty + size / 2.0, map, tileSize);
                 mx = wp.x - size / 2.0; my = wp.y - size / 2.0;
             }
@@ -248,59 +247,16 @@ public class Guard {
     }
 
     public boolean canSeePlayer(Player player, int[][] map, int tileSize) {
-        double gx = getCenterX(), gy = getCenterY(), px = player.getCenterX(), py = player.getCenterY();
-        double dx = px - gx, dy = py - gy, dist = Math.hypot(dx, dy);
-        if (dist > (combatAlert ? SHOOT_RANGE : VISION_RANGE)) return false;
-        if (dist == 0) return true;
-        double rad = Math.toRadians(visionDirection);
-        double dot = (dx * Math.cos(rad) + dy * Math.sin(rad)) / dist;
-        double cone = combatAlert ? 120.0 : VISION_ANGLE;
-        return dot >= Math.cos(Math.toRadians(cone / 2.0)) && hasLineOfSight(gx, gy, px, py, map, tileSize);
-    }
-
-    private boolean hasLineOfSight(double x1, double y1, double x2, double y2, int[][] map, int tileSize) {
-        int c0 = Math.max(0, (int) Math.floor(Math.min(x1, x2) / tileSize) - 1);
-        int c1 = Math.min(map[0].length - 1, (int) Math.floor(Math.max(x1, x2) / tileSize) + 1);
-        int r0 = Math.max(0, (int) Math.floor(Math.min(y1, y2) / tileSize) - 1);
-        int r1 = Math.min(map.length - 1, (int) Math.floor(Math.max(y1, y2) / tileSize) + 1);
-        for (int r = r0; r <= r1; r++) {
-            for (int c = c0; c <= c1; c++) {
-                if (GamePanel.isSolidTile(map[r][c])
-                        && new Rectangle(c * tileSize, r * tileSize, tileSize, tileSize).intersectsLine(x1, y1, x2, y2)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return Vision.canSee(getCenterX(), getCenterY(), visionDirection,
+                combatAlert ? SHOOT_RANGE : VISION_RANGE,
+                combatAlert ? 120.0 : VISION_ANGLE,
+                player.getCenterX(), player.getCenterY(), map, tileSize);
     }
 
     public void drawVision(Graphics2D g2d, int[][] map, int tileSize) {
-        double cx = getCenterX(), cy = getCenterY();
-        Path2D.Double cone = new Path2D.Double();
-        cone.moveTo(cx, cy);
-        for (double a = visionDirection - VISION_ANGLE / 2.0; a <= visionDirection + VISION_ANGLE / 2.0 + 0.001; a += 1.0) {
-            Point2D.Double ep = castRay(cx, cy, a, map, tileSize);
-            cone.lineTo(ep.x, ep.y);
-        }
-        cone.closePath();
-        g2d.setColor(combatAlert ? new Color(255, 50, 30, 80) : new Color(255, 0, 0, 50));
-        g2d.fill(cone);
-        g2d.setColor(combatAlert ? new Color(255, 80, 40, 175) : new Color(255, 0, 0, 120));
-        g2d.draw(cone);
-    }
-
-    private Point2D.Double castRay(double sx, double sy, double angle, int[][] map, int tileSize) {
-        double dx = Math.cos(Math.toRadians(angle)), dy = Math.sin(Math.toRadians(angle));
-        double lx = sx, ly = sy;
-        for (double d = 0; d <= VISION_RANGE; d += 2.0) {
-            double rx = sx + dx * d, ry = sy + dy * d;
-            int col = (int) Math.floor(rx / tileSize), row = (int) Math.floor(ry / tileSize);
-            if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || GamePanel.isSolidTile(map[row][col])) {
-                return new Point2D.Double(lx, ly);
-            }
-            lx = rx; ly = ry;
-        }
-        return new Point2D.Double(sx + dx * VISION_RANGE, sy + dy * VISION_RANGE);
+        Color fill = combatAlert ? new Color(255, 50, 30, 80) : new Color(255, 0, 0, 50);
+        Color border = combatAlert ? new Color(255, 80, 40, 175) : new Color(255, 0, 0, 120);
+        Vision.drawCone(g2d, getCenterX(), getCenterY(), visionDirection, VISION_RANGE, VISION_ANGLE, map, tileSize, fill, border);
     }
 
     public void draw(Graphics2D g2d, SpriteManager sprites) {

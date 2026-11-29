@@ -13,21 +13,25 @@ public class SpriteManager {
 
     public static final int SPRITE_SIZE = 32;
     public static final int CHARACTER_SPRITE_SIZE = 64;
+    public static final int HELI_CELL_W = 280;
+    public static final int HELI_CELL_H = 120;
     public static final int WALK_FRAME_COUNT = 4;
 
     private final BufferedImage playerSheet;
     private final BufferedImage guardSheet;
     private final BufferedImage tileset;
 
+    // Klatki śmigłowca IO-1 i tła cutscenek
+    private final BufferedImage[] heliSideFrames;
+    private final BufferedImage heliTopSprite;
+    private final BufferedImage nightBg;
+    private final BufferedImage dawnBg;
+
     // Kafelki mapy i tła wycięte z tileset.png przez getSubimage()
     private final BufferedImage floorTile;
     private final BufferedImage wallTile;
     private final BufferedImage[] floorVentFrames;
-    private final BufferedImage exitLockedTile;
-    private final BufferedImage[] exitOpenFrames;
     private final BufferedImage itemSprite;
-
-    // Nowe kafelki bazy Metal Gear (skrzynie, serwery, lądowisko, drzwi LV.1, przedmioty)
     private final BufferedImage crateTile;
     private final BufferedImage[] serverFrames;
     private final BufferedImage helipadAsphaltTile;
@@ -48,8 +52,6 @@ public class SpriteManager {
         this.floorVentFrames = new BufferedImage[]{cutTile(2, 0), cutTile(3, 0)};
 
         // Wiersz 1
-        this.exitLockedTile = cutTile(0, 1);
-        this.exitOpenFrames = new BufferedImage[]{cutTile(1, 1), cutTile(2, 1)};
         this.itemSprite = cutTile(3, 1);
 
         // Wiersz 2
@@ -65,6 +67,16 @@ public class SpriteManager {
         // Wiersz 4
         this.keycardSprite = cutTile(0, 4);
         this.rationSprite = cutTile(1, 4);
+
+        // Arkusz śmigłowca IO-1 (2x2 klatki 280x120 wycinane przez getSubimage)
+        BufferedImage heliSheet = loadImage("/sprites/helicopter_sheet.png");
+        this.heliSideFrames = new BufferedImage[]{
+                heliSheet.getSubimage(0, 0, HELI_CELL_W, HELI_CELL_H),
+                heliSheet.getSubimage(HELI_CELL_W, 0, HELI_CELL_W, HELI_CELL_H)
+        };
+        this.heliTopSprite = heliSheet.getSubimage(0, HELI_CELL_H, HELI_CELL_W, HELI_CELL_H);
+        this.nightBg = loadImage("/sprites/night_bg.png");
+        this.dawnBg = loadImage("/sprites/dawn_bg.png");
     }
 
     private BufferedImage loadImage(String resourcePath) {
@@ -102,10 +114,6 @@ public class SpriteManager {
     public BufferedImage getFloorVentFrame(int frameIndex) {
         return floorVentFrames[Math.floorMod(frameIndex, floorVentFrames.length)];
     }
-    public BufferedImage getExitLockedTile() { return exitLockedTile; }
-    public BufferedImage getExitOpenFrame(int frameIndex) {
-        return exitOpenFrames[Math.floorMod(frameIndex, exitOpenFrames.length)];
-    }
     public BufferedImage getItemSprite() { return itemSprite; }
     public BufferedImage getCrateTile() { return crateTile; }
     public BufferedImage getServerFrame(int frameIndex) {
@@ -117,4 +125,10 @@ public class SpriteManager {
     public BufferedImage getOpenDoorTile() { return openDoorTile; }
     public BufferedImage getKeycardSprite() { return keycardSprite; }
     public BufferedImage getRationSprite() { return rationSprite; }
+    public BufferedImage getHeliSideFrame(int frameIndex) {
+        return heliSideFrames[Math.floorMod(frameIndex, heliSideFrames.length)];
+    }
+    public BufferedImage getHeliTopSprite() { return heliTopSprite; }
+    public BufferedImage getNightBg() { return nightBg; }
+    public BufferedImage getDawnBg() { return dawnBg; }
 }

@@ -14,7 +14,7 @@ import java.util.List;
  * Główny komponent gry (JComponent): pętla Swing Timer, 6-pokojowa baza Metal Gear (3x2),
  * sterowanie klawiaturą i myszą, walka, alarm MGS ALERT, kamery monitoringu, HUD oraz cutscenki.
  */
-public class GamePanel extends JComponent implements ActionListener, KeyListener, MouseListener, MouseMotionListener {
+public class GamePanel extends JComponent implements ActionListener {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -67,7 +67,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private int lastOffsetX, lastOffsetY;
 
     private boolean upPressed, downPressed, leftPressed, rightPressed, mouseInPanel;
-    private boolean gameStarted, gameOver, gameWon, hasKeycard, hasItem, rationTaken, ration2Taken, alertMode;
+    private boolean gameStarted, gameOver, hasKeycard, hasItem, rationTaken, ration2Taken, alertMode;
     private String bannerMessage = "";
     private WeaponType selectedWeapon = WeaponType.PISTOL;
     private Distraction activeDistraction;
@@ -77,9 +77,19 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         currentMap = worldMaps[roomY][roomX];
         setPreferredSize(new Dimension(currentMap[0].length * TILE_SIZE, currentMap.length * TILE_SIZE));
         setFocusable(true);
-        addKeyListener(this);
-        addMouseListener(this);
-        addMouseMotionListener(this);
+        addKeyListener(new KeyAdapter() {
+            @Override public void keyPressed(KeyEvent e) { onKeyPressed(e.getKeyCode()); }
+            @Override public void keyReleased(KeyEvent e) { setMoveKey(e.getKeyCode(), false); }
+        });
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { onMousePressed(e); }
+            @Override public void mouseMoved(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
+            @Override public void mouseDragged(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
+            @Override public void mouseEntered(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
+            @Override public void mouseExited(MouseEvent e) { mouseInPanel = false; }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
         initAllRoomEntities();
         new Timer(16, this).start();
     }
@@ -299,7 +309,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         for (SlashEffect s : slashEffects) s.draw(g2d);
         for (Bullet b : bullets) b.draw(g2d);
         for (SecurityCamera cam : currentCameras()) cam.draw(g2d);
-        if (gameStarted && !introCutscene.isActive() && !gameOver && !gameWon && mouseInPanel) drawWeaponReticle(g2d);
+        if (gameStarted && !introCutscene.isActive() && !gameOver && mouseInPanel) drawWeaponReticle(g2d);
 
         // 7. Strażnicy i gracz (klatki 64x64 ze skalowaniem biliniowym)
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -308,12 +318,12 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
         if (introCutscene.isActive()) {
-            introCutscene.drawTopDownDropOverlay(g2d, mapW, mapH);
+            introCutscene.drawTopDownDropOverlay(g2d, mapW, mapH, sprites);
             drawMuteButton(g2d);
             return;
         }
 
-        if (alertMode && gameStarted && !gameOver && !gameWon) {
+        if (alertMode && gameStarted && !gameOver) {
             Stroke old = g2d.getStroke();
             g2d.setStroke(new BasicStroke(6f));
             g2d.setColor(new Color(255, 35, 35, (int) (45 + 35 * Math.sin(worldAnimTime * 7.0))));
@@ -322,13 +332,12 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
 
         drawHud(g2d, mapW);
-        if (gameStarted && !gameOver && !gameWon) {
+        if (gameStarted && !gameOver) {
             drawWeaponBar(g2d);
             if (bannerTimer > 0.0) drawStatusBanner(g2d, mapW);
         }
         if (!gameStarted) drawStartScreen(g2d, mapW, mapH);
-        else if (gameOver) drawEndScreen(g2d, mapW, mapH, "PRZEGRANA", Color.RED);
-        else if (gameWon) drawEndScreen(g2d, mapW, mapH, "WYGRANA!", Color.GREEN);
+        else if (gameOver) drawGameOverScreen(g2d, mapW, mapH);
         drawMuteButton(g2d);
     }
 
@@ -344,7 +353,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         worldAnimTime += dt;
         bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
 
-        if (!gameStarted || gameOver || gameWon) { repaint(); return; }
+        if (!gameStarted || gameOver) { repaint(); return; }
         soundManager.updateAudioFades(dt);
 
         if (introCutscene.isActive()) {
@@ -546,9 +555,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         }
     }
 
-    @Override
-    public void keyPressed(KeyEvent e) {
-        int c = e.getKeyCode();
+    private void onKeyPressed(int c) {
         if (c == KeyEvent.VK_M) { soundManager.toggleMute(); repaint(); return; }
         if (!gameStarted && (c == KeyEvent.VK_ENTER || c == KeyEvent.VK_SPACE)) { startGame(); return; }
         if (introCutscene.isVictoryFlightPhase()) {
@@ -562,20 +569,15 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (c == KeyEvent.VK_1) selectWeapon(WeaponType.PISTOL);
         else if (c == KeyEvent.VK_2) selectWeapon(WeaponType.KNIFE);
         else if (c == KeyEvent.VK_3) selectWeapon(WeaponType.PEBBLE);
-        if (c == KeyEvent.VK_W || c == KeyEvent.VK_UP) upPressed = true;
-        if (c == KeyEvent.VK_S || c == KeyEvent.VK_DOWN) downPressed = true;
-        if (c == KeyEvent.VK_A || c == KeyEvent.VK_LEFT) leftPressed = true;
-        if (c == KeyEvent.VK_D || c == KeyEvent.VK_RIGHT) rightPressed = true;
-        if (c == KeyEvent.VK_R && (gameOver || gameWon)) resetGame();
+        setMoveKey(c, true);
+        if (c == KeyEvent.VK_R && gameOver) resetGame();
     }
 
-    @Override
-    public void keyReleased(KeyEvent e) {
-        int c = e.getKeyCode();
-        if (c == KeyEvent.VK_W || c == KeyEvent.VK_UP) upPressed = false;
-        if (c == KeyEvent.VK_S || c == KeyEvent.VK_DOWN) downPressed = false;
-        if (c == KeyEvent.VK_A || c == KeyEvent.VK_LEFT) leftPressed = false;
-        if (c == KeyEvent.VK_D || c == KeyEvent.VK_RIGHT) rightPressed = false;
+    private void setMoveKey(int c, boolean pressed) {
+        if (c == KeyEvent.VK_W || c == KeyEvent.VK_UP) upPressed = pressed;
+        if (c == KeyEvent.VK_S || c == KeyEvent.VK_DOWN) downPressed = pressed;
+        if (c == KeyEvent.VK_A || c == KeyEvent.VK_LEFT) leftPressed = pressed;
+        if (c == KeyEvent.VK_D || c == KeyEvent.VK_RIGHT) rightPressed = pressed;
     }
 
     private void selectWeapon(WeaponType type) { selectedWeapon = type; soundManager.playClick(); }
@@ -588,8 +590,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
                 && Math.hypot(wx - player.getCenterX(), wy - player.getCenterY()) <= PEBBLE_RANGE;
     }
 
-    @Override
-    public void mousePressed(MouseEvent e) {
+    private void onMousePressed(MouseEvent e) {
         requestFocusInWindow();
         updateMousePos(e);
         if (!SwingUtilities.isLeftMouseButton(e)) return;
@@ -600,7 +601,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
             return;
         }
         if (introCutscene.isActive()) { finishActiveCutscene(); return; }
-        if (gameOver || gameWon) { if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) resetGame(); return; }
+        if (gameOver) { if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) resetGame(); return; }
 
         WeaponType[] types = WeaponType.values();
         for (int i = 0; i < slotRects.length; i++) {
@@ -609,19 +610,15 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         if (mouseWorldY >= 38) useSelectedWeapon();
     }
 
-    @Override public void mouseMoved(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
-    @Override public void mouseDragged(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
-    @Override public void mouseEntered(MouseEvent e) { mouseInPanel = true; updateMousePos(e); }
-    @Override public void mouseExited(MouseEvent e) { mouseInPanel = false; }
-    @Override public void mouseClicked(MouseEvent e) {}
-    @Override public void mouseReleased(MouseEvent e) {}
-    @Override public void keyTyped(KeyEvent e) {}
-
     // ==================== PRZEPŁYW MISJI I CUTSCENEK ====================
 
     private void startGame() {
         gameStarted = true;
         player.resetState(START_X, START_Y);
+        launchIntro();
+    }
+
+    private void launchIntro() {
         lastFrameTime = System.nanoTime();
         soundManager.playClick();
         introCutscene.start();
@@ -666,7 +663,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         introCutscene.skip();
         soundManager.stopBackground();
         soundManager.stopIntroAudio();
-        gameOver = gameWon = hasKeycard = hasItem = rationTaken = ration2Taken = alertMode = false;
+        gameOver = hasKeycard = hasItem = rationTaken = ration2Taken = alertMode = false;
         missionTimeSec = bannerTimer = alertTimer = shootCooldown = knifeCooldown = pebbleCooldown = 0.0;
         alertCount = guardsNeutralized = 0;
         selectedWeapon = WeaponType.PISTOL;
@@ -678,12 +675,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         initWorldMaps();
         currentMap = worldMaps[roomY][roomX];
         initAllRoomEntities();
-        lastFrameTime = System.nanoTime();
-        soundManager.playClick();
-        introCutscene.start();
-        soundManager.startIntroAudio();
-        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
-        repaint();
+        launchIntro();
     }
 
     private void clearInputs() { upPressed = downPressed = leftPressed = rightPressed = false; }
@@ -742,8 +734,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) Math.min(1.0, bannerTimer)));
         g2d.setFont(new Font("Arial", Font.BOLD, 14));
         int bw = g2d.getFontMetrics().stringWidth(bannerMessage) + 28, bx = (mapW - bw) / 2;
-        g2d.setColor(new Color(15, 22, 32, 215)); g2d.fillRoundRect(bx, 46, bw, 28, 10, 10);
-        g2d.setColor(new Color(95, 235, 165)); g2d.drawRoundRect(bx, 46, bw, 28, 10, 10);
+        drawRoundBox(g2d, bx, 46, bw, 28, 10, new Color(15, 22, 32, 215), new Color(95, 235, 165));
         g2d.setColor(Color.WHITE); g2d.drawString(bannerMessage, bx + 14, 65);
         g2d.setComposite(saved);
     }
@@ -751,7 +742,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
     private void drawHud(Graphics2D g2d, int mapW) {
         g2d.setColor(new Color(0, 0, 0, 195)); g2d.fillRect(0, 0, mapW, 36);
 
-        // Pasek HP gracza
         double hpRatio = player.getHp() / (double) Player.MAX_HP;
         g2d.setColor(new Color(45, 45, 52)); g2d.fillRect(12, 9, 104, 18);
         g2d.setColor(hpRatio > 0.5 ? new Color(55, 205, 95) : (hpRatio > 0.25 ? new Color(235, 180, 40) : new Color(225, 55, 55)));
@@ -760,7 +750,6 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setFont(new Font("Arial", Font.BOLD, 11));
         g2d.drawString("HP " + player.getHp() + "/" + Player.MAX_HP, 30, 22);
 
-        // Strefa i cel misji
         g2d.setFont(new Font("Arial", Font.BOLD, 13));
         String room = ROOM_NAMES[roomY][roomX];
         g2d.setColor(new Color(145, 225, 255)); g2d.drawString(room, 128, 22);
@@ -771,11 +760,9 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
 
         if (alertMode) {
             boolean flash = ((int) (worldAnimTime * 5.0) % 2 == 0);
-            g2d.setColor(flash ? new Color(215, 35, 35) : new Color(150, 20, 20)); g2d.fillRoundRect(538, 6, 160, 24, 8, 8);
-            g2d.setColor(new Color(255, 220, 120)); g2d.drawRoundRect(538, 6, 160, 24, 8, 8);
-            g2d.setColor(Color.WHITE);
-            String txt = String.format("! ALERT  %.1fs !", Math.max(0.0, alertTimer));
-            g2d.drawString(txt, 538 + (160 - g2d.getFontMetrics().stringWidth(txt)) / 2, 23);
+            drawRoundBox(g2d, 538, 6, 160, 24, 8, flash ? new Color(215, 35, 35) : new Color(150, 20, 20), new Color(255, 220, 120));
+            drawCenteredInRect(g2d, new Rectangle(538, 6, 160, 24), String.format("! ALERT  %.1fs !", Math.max(0.0, alertTimer)),
+                    new Font("Arial", Font.BOLD, 13), Color.WHITE);
         }
     }
 
@@ -793,18 +780,17 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         for (int i = 0; i < 3; i++) {
             Rectangle r = slotRects[i];
             boolean act = (selectedWeapon == types[i]), hov = mouseInPanel && r.contains(mouseWorldX, mouseWorldY);
-            g2d.setColor(act ? new Color(35, 50, 68, 225) : (hov ? new Color(35, 40, 50, 210) : new Color(15, 18, 24, 185)));
-            g2d.fillRoundRect(r.x, r.y, r.width, r.height, 8, 8);
             Stroke old = g2d.getStroke();
             g2d.setStroke(new BasicStroke(act ? 2.2f : 1.0f));
-            g2d.setColor(act ? accents[i] : new Color(110, 120, 135)); g2d.drawRoundRect(r.x, r.y, r.width, r.height, 8, 8);
+            drawRoundBox(g2d, r.x, r.y, r.width, r.height, 8,
+                    act ? new Color(35, 50, 68, 225) : (hov ? new Color(35, 40, 50, 210) : new Color(15, 18, 24, 185)),
+                    act ? accents[i] : new Color(110, 120, 135));
             g2d.setStroke(old);
             drawCenteredInRect(g2d, r, labels[i], new Font("Arial", Font.BOLD, 12), act ? Color.WHITE : new Color(195, 205, 215));
         }
         if (hasKeycard) {
             Rectangle kr = new Rectangle(466, 412, 96, 28);
-            g2d.setColor(new Color(20, 48, 70, 215)); g2d.fillRoundRect(kr.x, kr.y, kr.width, kr.height, 8, 8);
-            g2d.setColor(new Color(75, 210, 255)); g2d.drawRoundRect(kr.x, kr.y, kr.width, kr.height, 8, 8);
+            drawRoundBox(g2d, kr.x, kr.y, kr.width, kr.height, 8, new Color(20, 48, 70, 215), new Color(75, 210, 255));
             drawCenteredInRect(g2d, kr, "KARTA LV.1", new Font("Arial", Font.BOLD, 12), Color.WHITE);
         }
     }
@@ -813,8 +799,7 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         boolean muted = soundManager.isMuted(), hov = mouseInPanel && muteButtonRect.contains(mouseWorldX, mouseWorldY);
         Color fill = muted ? (hov ? new Color(185, 65, 65) : new Color(145, 45, 45))
                 : (hov ? new Color(65, 130, 195) : new Color(45, 95, 145));
-        g2d.setColor(fill); g2d.fillRoundRect(muteButtonRect.x, muteButtonRect.y, muteButtonRect.width, muteButtonRect.height, 8, 8);
-        g2d.setColor(new Color(220, 230, 240)); g2d.drawRoundRect(muteButtonRect.x, muteButtonRect.y, muteButtonRect.width, muteButtonRect.height, 8, 8);
+        drawRoundBox(g2d, muteButtonRect.x, muteButtonRect.y, muteButtonRect.width, muteButtonRect.height, 8, fill, new Color(220, 230, 240));
         drawCenteredInRect(g2d, muteButtonRect, muted ? "AUDIO: OFF [M]" : "AUDIO: ON [M]", new Font("Arial", Font.BOLD, 12), Color.WHITE);
     }
 
@@ -822,32 +807,40 @@ public class GamePanel extends JComponent implements ActionListener, KeyListener
         g2d.setColor(new Color(0, 0, 0, 215)); g2d.fillRect(0, 0, mapW, mapH);
         g2d.setFont(new Font("Arial", Font.BOLD, 42)); g2d.setColor(new Color(90, 235, 140));
         drawCenteredText(g2d, "STEALTH GAME", mapW, 95);
-        g2d.setFont(new Font("Arial", Font.PLAIN, 16)); g2d.setColor(Color.WHITE);
-        drawCenteredText(g2d, "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku", mapW, 140);
-        drawCenteredText(g2d, "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy z bliska)", mapW, 168);
-        drawCenteredText(g2d, "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu", mapW, 196);
-        drawCenteredText(g2d, "Uwazaj na kamery! W Magazynie i Punkcie Medycznym znajdziesz Racje (+40 HP).", mapW, 226);
-        g2d.setColor(new Color(255, 225, 110));
-        drawCenteredText(g2d, "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Ewakuacja (Ladowisko H)", mapW, 260);
-        g2d.setColor(new Color(165, 215, 255));
-        drawCenteredText(g2d, "Wykrycie uruchamia ALERT (15s) i wzywa posilki - ukryj sie za skrzyniami lub zmien pokoj!", mapW, 288);
+        g2d.setFont(new Font("Arial", Font.PLAIN, 16));
+        String[] lines = {
+                "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku",
+                "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy z bliska)",
+                "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu",
+                "Uwazaj na kamery! W Magazynie i Punkcie Medycznym znajdziesz Racje (+40 HP).",
+                "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Ewakuacja (Ladowisko H)",
+                "Wykrycie uruchamia ALERT (15s) i wzywa posilki - ukryj sie za skrzyniami lub zmien pokoj!"
+        };
+        Color[] colors = {Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, new Color(255, 225, 110), new Color(165, 215, 255)};
+        int[] ys = {140, 168, 196, 226, 260, 288};
+        for (int i = 0; i < lines.length; i++) {
+            g2d.setColor(colors[i]);
+            drawCenteredText(g2d, lines[i], mapW, ys[i]);
+        }
         drawButton(g2d, actionButtonRect, "GRAJ", new Color(45, 175, 95), new Color(65, 210, 120));
     }
 
-    private void drawEndScreen(Graphics2D g2d, int mapW, int mapH, String title, Color color) {
+    private void drawGameOverScreen(Graphics2D g2d, int mapW, int mapH) {
         g2d.setColor(new Color(0, 0, 0, 175)); g2d.fillRect(0, 0, mapW, mapH);
-        g2d.setFont(new Font("Arial", Font.BOLD, 44)); g2d.setColor(color); drawCenteredText(g2d, title, mapW, 195);
+        g2d.setFont(new Font("Arial", Font.BOLD, 44)); g2d.setColor(Color.RED); drawCenteredText(g2d, "PRZEGRANA", mapW, 195);
         g2d.setFont(new Font("Arial", Font.PLAIN, 18)); g2d.setColor(Color.WHITE);
-        drawCenteredText(g2d, gameOver ? "Straciles cale HP! Nacisnij R lub kliknij ponizej"
-                : "Misja zakonczona sukcesem! Nacisnij R lub kliknij ponizej", mapW, 248);
+        drawCenteredText(g2d, "Straciles cale HP! Nacisnij R lub kliknij ponizej", mapW, 248);
         drawButton(g2d, actionButtonRect, "ZAGRAJ PONOWNIE", new Color(60, 120, 200), new Color(85, 150, 235));
     }
 
     private void drawButton(Graphics2D g2d, Rectangle r, String label, Color normal, Color hover) {
-        g2d.setColor(mouseInPanel && r.contains(mouseWorldX, mouseWorldY) ? hover : normal);
-        g2d.fillRoundRect(r.x, r.y, r.width, r.height, 14, 14);
-        g2d.setColor(Color.WHITE); g2d.drawRoundRect(r.x, r.y, r.width, r.height, 14, 14);
+        drawRoundBox(g2d, r.x, r.y, r.width, r.height, 14, mouseInPanel && r.contains(mouseWorldX, mouseWorldY) ? hover : normal, Color.WHITE);
         drawCenteredInRect(g2d, r, label, new Font("Arial", Font.BOLD, 19), Color.WHITE);
+    }
+
+    private static void drawRoundBox(Graphics2D g2d, int x, int y, int w, int h, int arc, Color fill, Color border) {
+        g2d.setColor(fill); g2d.fillRoundRect(x, y, w, h, arc, arc);
+        g2d.setColor(border); g2d.drawRoundRect(x, y, w, h, arc, arc);
     }
 
     private void drawCenteredInRect(Graphics2D g2d, Rectangle r, String text, Font font, Color color) {
