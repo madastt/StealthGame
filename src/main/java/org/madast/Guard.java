@@ -3,134 +3,82 @@ package org.madast;
 import java.awt.*;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
-import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Queue;
 
+/**
+ * Strażnik patrolujący pokój: stożek widzenia (raycasting), reakcja na kamyk ('?'),
+ * tryb bojowy MGS ALERT ('!') ze strzelaniem i omijaniem przeszkód algorytmem BFS.
+ */
 public class Guard {
 
     public static final int MAX_HP = 100;
+    private static final int VISION_RANGE = 220, BULLET_DAMAGE = 20;
+    private static final double VISION_ANGLE = 60.0, SHOOT_RANGE = 340.0, SHOOT_COOLDOWN = 1.15;
+    private static final double PATROL_SPEED = 1.5, CHASE_SPEED = 2.0, ROTATION_SPEED = 3.0;
+    private static final double HEARING_RANGE = 260.0, INVESTIGATE_DURATION = 3.0, FRAME_DURATION = 0.16;
 
-    private double x;
-    private double y;
+    private double x, y, visionDirection, lastKnownX, lastKnownY, investigateAngle, searchBaseAngle;
     private final int size = 32;
-
-    private final double startX;
-    private final double startY;
-    private final double endX;
-    private final double endY;
-    private boolean movingToEnd = true;
-
+    private final double startX, startY, endX, endY, forwardAngle, backwardAngle;
     private final boolean reinforcement;
-    private int hp = MAX_HP;
-    private double hitFlashTimer = 0.0;
 
-    // Parametry pola widzenia i strzelania
-    private static final int VISION_RANGE = 220;
-    private static final double VISION_ANGLE = 60.0;
-    private static final double SHOOT_RANGE = 340.0;
-    private static final double SHOOT_COOLDOWN = 1.15;
-    private static final int BULLET_DAMAGE = 20;
-
-    // Parametry ruchu
-    private static final double PATROL_SPEED = 1.5;
-    private static final double CHASE_SPEED = 2.0;
-    private static final double ROTATION_SPEED = 3.0;
-
-    private final double forwardAngle;
-    private final double backwardAngle;
-    private double visionDirection;
-    private boolean turning = false;
-
-    // Animacja klatek chodu
-    private int frameIndex = 0;
-    private double animTimer = 0.0;
-    private static final double FRAME_DURATION = 0.16;
-
-    // Reakcja na kamyk ('?')
-    private double investigateTimer = 0.0;
-    private double investigateAngle = 0.0;
-    private static final double HEARING_RANGE = 260.0;
-    private static final double INVESTIGATE_DURATION = 3.0;
-
-    // Tryb bojowy MGS ALERT ('!') - pościg (BFS) i strzelanie
-    private boolean combatAlert = false;
-    private double lastKnownX;
-    private double lastKnownY;
-    private double shootTimer = 0.55;
-    private boolean searchingAtSpot = false;
-    private double searchBaseAngle = 0.0;
-    private double searchTime = 0.0;
+    private int hp = MAX_HP, frameIndex;
+    private boolean movingToEnd = true, turning, combatAlert, searchingAtSpot;
+    private double hitFlashTimer, animTimer, investigateTimer, shootTimer = 0.55, searchTime;
 
     public Guard(int startX, int startY, int endX, int endY) {
         this(startX, startY, endX, endY, false);
     }
 
     public Guard(int startX, int startY, int endX, int endY, boolean reinforcement) {
-        this.startX = startX;
-        this.startY = startY;
+        this.startX = this.x = startX;
+        this.startY = this.y = startY;
         this.endX = endX;
         this.endY = endY;
-        this.x = startX;
-        this.y = startY;
         this.reinforcement = reinforcement;
-
         this.forwardAngle = normalizeAngle(Math.toDegrees(Math.atan2(endY - startY, endX - startX)));
-        this.backwardAngle = normalizeAngle(this.forwardAngle + 180.0);
-        this.visionDirection = this.forwardAngle;
+        this.backwardAngle = normalizeAngle(forwardAngle + 180.0);
+        this.visionDirection = forwardAngle;
         this.lastKnownX = startX + size / 2.0;
         this.lastKnownY = startY + size / 2.0;
     }
 
-    private double normalizeAngle(double angle) {
-        while (angle > 180.0) angle -= 360.0;
-        while (angle <= -180.0) angle += 360.0;
-        return angle;
+    private static double normalizeAngle(double a) {
+        while (a > 180.0) a -= 360.0;
+        while (a <= -180.0) a += 360.0;
+        return a;
     }
 
-    /**
-     * Ciche odwrócenie uwagi kamykiem (działa tylko gdy strażnik NIE jest w trybie ALERT).
-     */
-    public boolean hearSound(double soundX, double soundY) {
-        if (combatAlert || !isAlive()) {
-            return false;
-        }
-        double guardX = getCenterX();
-        double guardY = getCenterY();
-        double dist = Math.hypot(soundX - guardX, soundY - guardY);
-
-        if (dist <= HEARING_RANGE) {
-            investigateAngle = normalizeAngle(Math.toDegrees(Math.atan2(soundY - guardY, soundX - guardX)));
-            investigateTimer = INVESTIGATE_DURATION;
-            return true;
-        }
-        return false;
+    public void hearSound(double sx, double sy) {
+        if (combatAlert || !isAlive() || Math.hypot(sx - getCenterX(), sy - getCenterY()) > HEARING_RANGE) return;
+        investigateAngle = normalizeAngle(Math.toDegrees(Math.atan2(sy - getCenterY(), sx - getCenterX())));
+        investigateTimer = INVESTIGATE_DURATION;
     }
 
-    public void enterCombatAlert(double targetX, double targetY) {
-        if (!this.combatAlert) {
-            this.combatAlert = true;
-            this.shootTimer = 0.45; // krótkie opóźnienie tylko przy pierwszym wejściu w ALERT
+    public void enterCombatAlert(double tx, double ty) {
+        if (!combatAlert) {
+            combatAlert = true;
+            shootTimer = 0.45;
         }
-        this.investigateTimer = 0.0;
-        updateLastKnownPosition(targetX, targetY);
+        investigateTimer = 0.0;
+        updateLastKnownPosition(tx, ty);
     }
 
-    public void updateLastKnownPosition(double targetX, double targetY) {
-        if (Math.hypot(targetX - this.lastKnownX, targetY - this.lastKnownY) > 12.0) {
-            this.searchingAtSpot = false;
-            this.searchTime = 0.0;
+    public void updateLastKnownPosition(double tx, double ty) {
+        if (Math.hypot(tx - lastKnownX, ty - lastKnownY) > 12.0) {
+            searchingAtSpot = false;
+            searchTime = 0.0;
         }
-        this.lastKnownX = targetX;
-        this.lastKnownY = targetY;
+        lastKnownX = tx;
+        lastKnownY = ty;
     }
 
     public void exitCombatAlert() {
-        this.combatAlert = false;
-        this.searchingAtSpot = false;
-        this.searchTime = 0.0;
-        this.turning = true;
+        combatAlert = searchingAtSpot = false;
+        searchTime = 0.0;
+        turning = true;
     }
 
     public void takeDamage(int amount) {
@@ -138,252 +86,141 @@ public class Guard {
         hitFlashTimer = 0.20;
     }
 
-    public boolean isAlive() {
-        return hp > 0;
-    }
+    public boolean isAlive() { return hp > 0; }
+    public boolean isReinforcement() { return reinforcement; }
 
-    public boolean isReinforcement() {
-        return reinforcement;
-    }
-
-    public boolean isCombatAlert() {
-        return combatAlert;
-    }
-
-    public void update(double step, Player player, int[][] map, int tileSize, List<Bullet> bullets, SoundManager soundManager) {
+    public void update(double step, Player player, int[][] map, int tileSize, List<Bullet> bullets, SoundManager sound) {
         double dt = step / 60.0;
+        if (hitFlashTimer > 0.0) hitFlashTimer = Math.max(0.0, hitFlashTimer - dt);
 
-        if (hitFlashTimer > 0.0) {
-            hitFlashTimer = Math.max(0.0, hitFlashTimer - dt);
-        }
-
-        // 1. TRYB ALERT (MGS): namierzanie, pościg i strzelanie do gracza
+        // 1. Tryb bojowy ALERT: namierzanie, strzał i pościg ścieżką BFS
         if (combatAlert) {
-            if (shootTimer > 0.0) {
-                shootTimer = Math.max(0.0, shootTimer - dt);
-            }
+            if (shootTimer > 0.0) shootTimer = Math.max(0.0, shootTimer - dt);
+            double gx = getCenterX(), gy = getCenterY(), px = player.getCenterX(), py = player.getCenterY();
+            double dist = Math.hypot(px - gx, py - gy);
 
-            double gx = getCenterX();
-            double gy = getCenterY();
-            double px = player.getCenterX();
-            double py = player.getCenterY();
-            double distToPlayer = Math.hypot(px - gx, py - gy);
-            boolean hasDirectLOS = distToPlayer <= SHOOT_RANGE
-                    && hasLineOfSight(gx, gy, px, py, map, tileSize);
+            if (dist <= SHOOT_RANGE && hasLineOfSight(gx, gy, px, py, map, tileSize)) {
+                lastKnownX = px; lastKnownY = py;
+                searchingAtSpot = false; searchTime = 0.0;
+                double aim = normalizeAngle(Math.toDegrees(Math.atan2(py - gy, px - gx)));
+                rotateToward(aim, ROTATION_SPEED * 2.5 * step);
+                if (dist > 145.0) moveToward(px - size / 2.0, py - size / 2.0, CHASE_SPEED * 0.75 * step, dt, map, tileSize);
+                else resetWalkAnim();
 
-            if (hasDirectLOS) {
-                lastKnownX = px;
-                lastKnownY = py;
-                searchingAtSpot = false;
-                searchTime = 0.0;
-
-                // Szybkie celowanie w stronę gracza
-                double aimAngle = normalizeAngle(Math.toDegrees(Math.atan2(py - gy, px - gx)));
-                rotateToward(aimAngle, ROTATION_SPEED * 2.5 * step);
-
-                // Powolne podchodzenie jeśli gracz jest daleko, zatrzymanie na dystansie strzału
-                if (distToPlayer > 145.0) {
-                    moveTowardWithCollision(px - size / 2.0, py - size / 2.0, CHASE_SPEED * 0.75 * step, dt, map, tileSize);
-                } else {
-                    frameIndex = 0;
-                    animTimer = 0.0;
-                }
-
-                // Strzał z pistoletu, gdy wycelowany w gracza
-                double aimDiff = Math.abs(normalizeAngle(aimAngle - visionDirection));
-                if (shootTimer <= 0.0 && aimDiff < 25.0) {
+                if (shootTimer <= 0.0 && Math.abs(normalizeAngle(aim - visionDirection)) < 25.0) {
                     bullets.add(new Bullet(gx, gy, px, py, false, BULLET_DAMAGE));
-                    soundManager.playGunshot();
+                    sound.playGunshot();
                     shootTimer = SHOOT_COOLDOWN;
                 }
-            } else {
-                // Brak bezpośredniej widoczności - bieg ścieżką BFS (omijanie ścian) do ostatniej znanej pozycji
-                double distToLastKnown = Math.hypot(lastKnownX - gx, lastKnownY - gy);
-                if (distToLastKnown > 14.0 && !searchingAtSpot) {
-                    Point2D.Double waypoint = findNextWaypoint(lastKnownX, lastKnownY, map, tileSize);
-                    double targetX = waypoint.x - size / 2.0;
-                    double targetY = waypoint.y - size / 2.0;
-                    double dx = targetX - x;
-                    double dy = targetY - y;
-                    if (Math.hypot(dx, dy) > 2.0) {
-                        double moveAngle = normalizeAngle(Math.toDegrees(Math.atan2(dy, dx)));
-                        rotateToward(moveAngle, ROTATION_SPEED * 2.2 * step);
-                        moveTowardWithCollision(targetX, targetY, CHASE_SPEED * step, dt, map, tileSize);
-                    }
-                } else {
-                    // Dotarł na miejsce - ostrożne rozglądanie się na boki (±55°), bez kręcenia w kółko
-                    if (!searchingAtSpot) {
-                        searchingAtSpot = true;
-                        searchBaseAngle = visionDirection;
-                        searchTime = 0.0;
-                    }
-                    frameIndex = 0;
-                    animTimer = 0.0;
-                    searchTime += dt;
-                    double lookAngle = normalizeAngle(searchBaseAngle + Math.sin(searchTime * 2.2) * 55.0);
-                    rotateToward(lookAngle, ROTATION_SPEED * 1.4 * step);
+            } else if (Math.hypot(lastKnownX - gx, lastKnownY - gy) > 14.0 && !searchingAtSpot) {
+                Point2D.Double wp = findNextWaypoint(lastKnownX, lastKnownY, map, tileSize);
+                double tx = wp.x - size / 2.0, ty = wp.y - size / 2.0;
+                if (Math.hypot(tx - x, ty - y) > 2.0) {
+                    rotateToward(normalizeAngle(Math.toDegrees(Math.atan2(ty - y, tx - x))), ROTATION_SPEED * 2.2 * step);
+                    moveToward(tx, ty, CHASE_SPEED * step, dt, map, tileSize);
                 }
+            } else {
+                if (!searchingAtSpot) { searchingAtSpot = true; searchBaseAngle = visionDirection; searchTime = 0.0; }
+                resetWalkAnim();
+                searchTime += dt;
+                rotateToward(normalizeAngle(searchBaseAngle + Math.sin(searchTime * 2.2) * 55.0), ROTATION_SPEED * 1.4 * step);
             }
             return;
         }
 
-        // 2. BADANIE DŹWIĘKU KAMYKA ('?')
+        // 2. Badanie dźwięku kamyka ('?')
         if (investigateTimer > 0.0) {
-            investigateTimer -= dt;
-            frameIndex = 0;
-            animTimer = 0.0;
+            investigateTimer = Math.max(0.0, investigateTimer - dt);
+            resetWalkAnim();
             rotateToward(investigateAngle, ROTATION_SPEED * 1.5 * step);
-
-            if (investigateTimer <= 0.0) {
-                investigateTimer = 0.0;
-                turning = true;
-            }
+            if (investigateTimer == 0.0) turning = true;
             return;
         }
 
-        // 3. OBRÓT PRZY NAWROCIE PATROLU
+        // 3. Obrót na końcu trasy patrolu
         if (turning) {
-            frameIndex = 0;
-            animTimer = 0.0;
-            double targetAngle = movingToEnd ? forwardAngle : backwardAngle;
-            if (rotateToward(targetAngle, ROTATION_SPEED * step)) {
-                turning = false;
-            }
+            resetWalkAnim();
+            if (rotateToward(movingToEnd ? forwardAngle : backwardAngle, ROTATION_SPEED * step)) turning = false;
             return;
         }
 
-        // 4. NORMALNY PATROL A -> B (z powrotem przez BFS, jeśli po alercie dzieli go ściana)
-        double targetX = movingToEnd ? endX : startX;
-        double targetY = movingToEnd ? endY : startY;
-        double dx = targetX - x;
-        double dy = targetY - y;
-        double dist = Math.hypot(dx, dy);
+        // 4. Normalny patrol A -> B (z powrotem przez BFS, gdy dzieli go przeszkoda)
+        double tx = movingToEnd ? endX : startX, ty = movingToEnd ? endY : startY;
         double moveStep = PATROL_SPEED * step;
-
-        if (dist <= moveStep) {
-            x = targetX;
-            y = targetY;
+        if (Math.hypot(tx - x, ty - y) <= moveStep) {
+            x = tx; y = ty;
             movingToEnd = !movingToEnd;
             turning = true;
         } else {
-            double moveTargetX = targetX;
-            double moveTargetY = targetY;
-            if (!hasLineOfSight(getCenterX(), getCenterY(), targetX + size / 2.0, targetY + size / 2.0, map, tileSize)) {
-                Point2D.Double wp = findNextWaypoint(targetX + size / 2.0, targetY + size / 2.0, map, tileSize);
-                moveTargetX = wp.x - size / 2.0;
-                moveTargetY = wp.y - size / 2.0;
+            double mx = tx, my = ty;
+            if (!hasLineOfSight(getCenterX(), getCenterY(), tx + size / 2.0, ty + size / 2.0, map, tileSize)) {
+                Point2D.Double wp = findNextWaypoint(tx + size / 2.0, ty + size / 2.0, map, tileSize);
+                mx = wp.x - size / 2.0; my = wp.y - size / 2.0;
             }
-            double moveAngle = normalizeAngle(Math.toDegrees(Math.atan2(moveTargetY - y, moveTargetX - x)));
-            rotateToward(moveAngle, ROTATION_SPEED * 1.5 * step);
-            moveTowardWithCollision(moveTargetX, moveTargetY, moveStep, dt, map, tileSize);
+            rotateToward(normalizeAngle(Math.toDegrees(Math.atan2(my - y, mx - x))), ROTATION_SPEED * 1.5 * step);
+            moveToward(mx, my, moveStep, dt, map, tileSize);
         }
     }
 
-    /**
-     * Wyznacza kolejny punkt (kafelek) najkrótszej ścieżki do celu omijając ściany (algorytm BFS).
-     */
+    private void resetWalkAnim() {
+        frameIndex = 0;
+        animTimer = 0.0;
+    }
+
+    // Najkrótsza ścieżka między kafelkami omijająca przeszkody (BFS)
     private Point2D.Double findNextWaypoint(double targetX, double targetY, int[][] map, int tileSize) {
-        int rows = map.length;
-        int cols = map[0].length;
+        int rows = map.length, cols = map[0].length;
+        int sc = Math.max(0, Math.min(cols - 1, (int) Math.floor(getCenterX() / tileSize)));
+        int sr = Math.max(0, Math.min(rows - 1, (int) Math.floor(getCenterY() / tileSize)));
+        int gc = Math.max(0, Math.min(cols - 1, (int) Math.floor(targetX / tileSize)));
+        int gr = Math.max(0, Math.min(rows - 1, (int) Math.floor(targetY / tileSize)));
+        if (sr == gr && sc == gc) return new Point2D.Double(targetX, targetY);
 
-        int startCol = Math.max(0, Math.min(cols - 1, (int) Math.floor(getCenterX() / tileSize)));
-        int startRow = Math.max(0, Math.min(rows - 1, (int) Math.floor(getCenterY() / tileSize)));
-        int goalCol = Math.max(0, Math.min(cols - 1, (int) Math.floor(targetX / tileSize)));
-        int goalRow = Math.max(0, Math.min(rows - 1, (int) Math.floor(targetY / tileSize)));
-
-        if (startRow == goalRow && startCol == goalCol) {
-            return new Point2D.Double(targetX, targetY);
-        }
-
-        boolean[][] visited = new boolean[rows][cols];
-        int[][] parentRow = new int[rows][cols];
-        int[][] parentCol = new int[rows][cols];
-        for (int r = 0; r < rows; r++) {
-            for (int c = 0; c < cols; c++) {
-                parentRow[r][c] = -1;
-                parentCol[r][c] = -1;
-            }
-        }
-
-        Queue<int[]> queue = new ArrayDeque<>();
-        queue.add(new int[]{startRow, startCol});
-        visited[startRow][startCol] = true;
-
+        boolean[][] vis = new boolean[rows][cols];
+        int[][] pr = new int[rows][cols], pc = new int[rows][cols];
+        Queue<int[]> q = new ArrayDeque<>();
+        q.add(new int[]{sr, sc});
+        vis[sr][sc] = true;
         int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         boolean found = false;
 
-        while (!queue.isEmpty()) {
-            int[] cur = queue.poll();
-            int r = cur[0];
-            int c = cur[1];
-            if (r == goalRow && c == goalCol) {
-                found = true;
-                break;
-            }
+        while (!q.isEmpty()) {
+            int[] cur = q.poll();
+            if (cur[0] == gr && cur[1] == gc) { found = true; break; }
             for (int[] d : dirs) {
-                int nr = r + d[0];
-                int nc = c + d[1];
-                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols
-                        && !visited[nr][nc] && !GamePanel.isSolidTile(map[nr][nc])) {
-                    visited[nr][nc] = true;
-                    parentRow[nr][nc] = r;
-                    parentCol[nr][nc] = c;
-                    queue.add(new int[]{nr, nc});
+                int nr = cur[0] + d[0], nc = cur[1] + d[1];
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && !vis[nr][nc] && !GamePanel.isSolidTile(map[nr][nc])) {
+                    vis[nr][nc] = true;
+                    pr[nr][nc] = cur[0]; pc[nr][nc] = cur[1];
+                    q.add(new int[]{nr, nc});
                 }
             }
         }
+        if (!found) return new Point2D.Double(targetX, targetY);
 
-        if (!found) {
-            return new Point2D.Double(targetX, targetY);
+        int r = gr, c = gc;
+        while (pr[r][c] != sr || pc[r][c] != sc) {
+            int prevR = pr[r][c];
+            c = pc[r][c];
+            r = prevR;
         }
-
-        int curR = goalRow;
-        int curC = goalCol;
-        while (parentRow[curR][curC] != startRow || parentCol[curR][curC] != startCol) {
-            int pr = parentRow[curR][curC];
-            int pc = parentCol[curR][curC];
-            if (pr == -1) break;
-            curR = pr;
-            curC = pc;
-        }
-
-        return new Point2D.Double(
-                curC * tileSize + tileSize / 2.0,
-                curR * tileSize + tileSize / 2.0
-        );
+        return new Point2D.Double(c * tileSize + tileSize / 2.0, r * tileSize + tileSize / 2.0);
     }
 
     private boolean rotateToward(double targetAngle, double maxDelta) {
         double diff = normalizeAngle(targetAngle - visionDirection);
-        if (Math.abs(diff) <= maxDelta) {
-            visionDirection = targetAngle;
-            return true;
-        }
+        if (Math.abs(diff) <= maxDelta) { visionDirection = targetAngle; return true; }
         visionDirection = normalizeAngle(visionDirection + Math.signum(diff) * maxDelta);
         return false;
     }
 
-    private void moveTowardWithCollision(double targetX, double targetY, double moveStep, double dt, int[][] map, int tileSize) {
-        double dx = targetX - x;
-        double dy = targetY - y;
-        double dist = Math.hypot(dx, dy);
-        if (dist < 0.001) {
-            frameIndex = 0;
-            return;
-        }
-        double stepX = (dx / dist) * Math.min(moveStep, dist);
-        double stepY = (dy / dist) * Math.min(moveStep, dist);
-
+    private void moveToward(double tx, double ty, double moveStep, double dt, int[][] map, int tileSize) {
+        double dx = tx - x, dy = ty - y, dist = Math.hypot(dx, dy);
+        if (dist < 0.001) { resetWalkAnim(); return; }
+        double sx = (dx / dist) * Math.min(moveStep, dist), sy = (dy / dist) * Math.min(moveStep, dist);
         boolean moved = false;
-        if (canGuardMoveTo(x + stepX, y, map, tileSize)) {
-            x += stepX;
-            moved = true;
-        }
-        if (canGuardMoveTo(x, y + stepY, map, tileSize)) {
-            y += stepY;
-            moved = true;
-        }
-
+        if (canMoveTo(x + sx, y, map, tileSize)) { x += sx; moved = true; }
+        if (canMoveTo(x, y + sy, map, tileSize)) { y += sy; moved = true; }
         if (moved) {
             animTimer += dt;
             if (animTimer >= FRAME_DURATION) {
@@ -391,78 +228,46 @@ public class Guard {
                 frameIndex = (frameIndex + 1) % SpriteManager.WALK_FRAME_COUNT;
             }
         } else {
-            frameIndex = 0;
-            animTimer = 0.0;
+            resetWalkAnim();
         }
     }
 
-    private boolean canGuardMoveTo(double nx, double ny, int[][] map, int tileSize) {
-        int ix = (int) Math.floor(nx);
-        int iy = (int) Math.floor(ny);
-        int leftCol = ix / tileSize;
-        int rightCol = (ix + size - 1) / tileSize;
-        int topRow = iy / tileSize;
-        int bottomRow = (iy + size - 1) / tileSize;
-
-        if (topRow < 0 || bottomRow >= map.length || leftCol < 0 || rightCol >= map[0].length) {
-            return false;
-        }
-        return !GamePanel.isSolidTile(map[topRow][leftCol]) &&
-                !GamePanel.isSolidTile(map[topRow][rightCol]) &&
-                !GamePanel.isSolidTile(map[bottomRow][leftCol]) &&
-                !GamePanel.isSolidTile(map[bottomRow][rightCol]);
+    private boolean canMoveTo(double nx, double ny, int[][] map, int tileSize) {
+        int ix = (int) Math.floor(nx), iy = (int) Math.floor(ny);
+        int l = ix / tileSize, r = (ix + size - 1) / tileSize, t = iy / tileSize, b = (iy + size - 1) / tileSize;
+        if (t < 0 || b >= map.length || l < 0 || r >= map[0].length) return false;
+        return !GamePanel.isSolidTile(map[t][l]) && !GamePanel.isSolidTile(map[t][r])
+                && !GamePanel.isSolidTile(map[b][l]) && !GamePanel.isSolidTile(map[b][r]);
     }
 
     private Direction getFacingDirection() {
-        if (visionDirection >= -45.0 && visionDirection < 45.0) {
-            return Direction.RIGHT;
-        } else if (visionDirection >= 45.0 && visionDirection < 135.0) {
-            return Direction.DOWN;
-        } else if (visionDirection >= -135.0 && visionDirection < -45.0) {
-            return Direction.UP;
-        } else {
-            return Direction.LEFT;
-        }
+        if (visionDirection >= -45.0 && visionDirection < 45.0) return Direction.RIGHT;
+        if (visionDirection >= 45.0 && visionDirection < 135.0) return Direction.DOWN;
+        if (visionDirection >= -135.0 && visionDirection < -45.0) return Direction.UP;
+        return Direction.LEFT;
     }
 
     public boolean canSeePlayer(Player player, int[][] map, int tileSize) {
-        double guardX = getCenterX();
-        double guardY = getCenterY();
-        double playerX = player.getCenterX();
-        double playerY = player.getCenterY();
-
-        double dx = playerX - guardX;
-        double dy = playerY - guardY;
-        double distance = Math.hypot(dx, dy);
-
-        double range = combatAlert ? SHOOT_RANGE : VISION_RANGE;
-        if (distance > range) return false;
-        if (distance == 0) return true;
-
-        // W trybie ALERT strażnik ma szerszą świadomość pola widzenia (120°)
-        double coneAngle = combatAlert ? 120.0 : VISION_ANGLE;
-        double radians = Math.toRadians(visionDirection);
-        double dotProduct = (dx * Math.cos(radians) + dy * Math.sin(radians)) / distance;
-        double minDotProduct = Math.cos(Math.toRadians(coneAngle / 2.0));
-
-        if (dotProduct < minDotProduct) return false;
-
-        return hasLineOfSight(guardX, guardY, playerX, playerY, map, tileSize);
+        double gx = getCenterX(), gy = getCenterY(), px = player.getCenterX(), py = player.getCenterY();
+        double dx = px - gx, dy = py - gy, dist = Math.hypot(dx, dy);
+        if (dist > (combatAlert ? SHOOT_RANGE : VISION_RANGE)) return false;
+        if (dist == 0) return true;
+        double rad = Math.toRadians(visionDirection);
+        double dot = (dx * Math.cos(rad) + dy * Math.sin(rad)) / dist;
+        double cone = combatAlert ? 120.0 : VISION_ANGLE;
+        return dot >= Math.cos(Math.toRadians(cone / 2.0)) && hasLineOfSight(gx, gy, px, py, map, tileSize);
     }
 
     private boolean hasLineOfSight(double x1, double y1, double x2, double y2, int[][] map, int tileSize) {
-        int minCol = Math.max(0, (int) Math.floor(Math.min(x1, x2) / tileSize) - 1);
-        int maxCol = Math.min(map[0].length - 1, (int) Math.floor(Math.max(x1, x2) / tileSize) + 1);
-        int minRow = Math.max(0, (int) Math.floor(Math.min(y1, y2) / tileSize) - 1);
-        int maxRow = Math.min(map.length - 1, (int) Math.floor(Math.max(y1, y2) / tileSize) + 1);
-
-        for (int row = minRow; row <= maxRow; row++) {
-            for (int col = minCol; col <= maxCol; col++) {
-                if (GamePanel.isSolidTile(map[row][col])) {
-                    Rectangle wall = new Rectangle(col * tileSize, row * tileSize, tileSize, tileSize);
-                    if (wall.intersectsLine(x1, y1, x2, y2)) {
-                        return false;
-                    }
+        int c0 = Math.max(0, (int) Math.floor(Math.min(x1, x2) / tileSize) - 1);
+        int c1 = Math.min(map[0].length - 1, (int) Math.floor(Math.max(x1, x2) / tileSize) + 1);
+        int r0 = Math.max(0, (int) Math.floor(Math.min(y1, y2) / tileSize) - 1);
+        int r1 = Math.min(map.length - 1, (int) Math.floor(Math.max(y1, y2) / tileSize) + 1);
+        for (int r = r0; r <= r1; r++) {
+            for (int c = c0; c <= c1; c++) {
+                if (GamePanel.isSolidTile(map[r][c])
+                        && new Rectangle(c * tileSize, r * tileSize, tileSize, tileSize).intersectsLine(x1, y1, x2, y2)) {
+                    return false;
                 }
             }
         }
@@ -470,123 +275,66 @@ public class Guard {
     }
 
     public void drawVision(Graphics2D g2d, int[][] map, int tileSize) {
-        double centerX = getCenterX();
-        double centerY = getCenterY();
-
-        double startAngle = visionDirection - VISION_ANGLE / 2.0;
-        double endAngle = visionDirection + VISION_ANGLE / 2.0;
-
-        Path2D.Double visionCone = new Path2D.Double();
-        visionCone.moveTo(centerX, centerY);
-
-        for (double angle = startAngle; angle <= endAngle + 0.001; angle += 1.0) {
-            Point2D.Double endpoint = castRay(centerX, centerY, angle, map, tileSize);
-            visionCone.lineTo(endpoint.x, endpoint.y);
+        double cx = getCenterX(), cy = getCenterY();
+        Path2D.Double cone = new Path2D.Double();
+        cone.moveTo(cx, cy);
+        for (double a = visionDirection - VISION_ANGLE / 2.0; a <= visionDirection + VISION_ANGLE / 2.0 + 0.001; a += 1.0) {
+            Point2D.Double ep = castRay(cx, cy, a, map, tileSize);
+            cone.lineTo(ep.x, ep.y);
         }
-        visionCone.closePath();
-
-        if (combatAlert) {
-            g2d.setColor(new Color(255, 50, 30, 80));
-            g2d.fill(visionCone);
-            g2d.setColor(new Color(255, 80, 40, 175));
-            g2d.draw(visionCone);
-        } else {
-            g2d.setColor(new Color(255, 0, 0, 50));
-            g2d.fill(visionCone);
-            g2d.setColor(new Color(255, 0, 0, 120));
-            g2d.draw(visionCone);
-        }
+        cone.closePath();
+        g2d.setColor(combatAlert ? new Color(255, 50, 30, 80) : new Color(255, 0, 0, 50));
+        g2d.fill(cone);
+        g2d.setColor(combatAlert ? new Color(255, 80, 40, 175) : new Color(255, 0, 0, 120));
+        g2d.draw(cone);
     }
 
-    private Point2D.Double castRay(double startX, double startY, double angle, int[][] map, int tileSize) {
-        double radians = Math.toRadians(angle);
-        double directionX = Math.cos(radians);
-        double directionY = Math.sin(radians);
-
-        double lastX = startX;
-        double lastY = startY;
-
-        for (double distance = 0; distance <= VISION_RANGE; distance += 2.0) {
-            double rayX = startX + directionX * distance;
-            double rayY = startY + directionY * distance;
-
-            int col = (int) Math.floor(rayX / tileSize);
-            int row = (int) Math.floor(rayY / tileSize);
-
+    private Point2D.Double castRay(double sx, double sy, double angle, int[][] map, int tileSize) {
+        double dx = Math.cos(Math.toRadians(angle)), dy = Math.sin(Math.toRadians(angle));
+        double lx = sx, ly = sy;
+        for (double d = 0; d <= VISION_RANGE; d += 2.0) {
+            double rx = sx + dx * d, ry = sy + dy * d;
+            int col = (int) Math.floor(rx / tileSize), row = (int) Math.floor(ry / tileSize);
             if (row < 0 || row >= map.length || col < 0 || col >= map[0].length || GamePanel.isSolidTile(map[row][col])) {
-                return new Point2D.Double(lastX, lastY);
+                return new Point2D.Double(lx, ly);
             }
-
-            lastX = rayX;
-            lastY = rayY;
+            lx = rx; ly = ry;
         }
-
-        return new Point2D.Double(
-                startX + directionX * VISION_RANGE,
-                startY + directionY * VISION_RANGE
-        );
+        return new Point2D.Double(sx + dx * VISION_RANGE, sy + dy * VISION_RANGE);
     }
 
     public void draw(Graphics2D g2d, SpriteManager sprites) {
-        int ix = (int) Math.round(x);
-        int iy = (int) Math.round(y);
-        int drawSize = 40;
-        int offsetX = (size - drawSize) / 2;
-        int offsetY = (size - drawSize) / 2 - 2;
+        int ix = (int) Math.round(x), iy = (int) Math.round(y), drawSize = 40;
+        g2d.drawImage(sprites.getGuardFrame(getFacingDirection(), frameIndex),
+                ix + (size - drawSize) / 2, iy + (size - drawSize) / 2 - 2, drawSize, drawSize, null);
 
-        BufferedImage frame = sprites.getGuardFrame(getFacingDirection(), frameIndex);
-        g2d.drawImage(frame, ix + offsetX, iy + offsetY, drawSize, drawSize, null);
-
-        // Błysk przy trafieniu strażnika
         if (hitFlashTimer > 0.0) {
             g2d.setColor(new Color(255, 255, 255, 160));
             g2d.fillOval(ix - 2, iy - 2, size + 4, size + 4);
         }
 
-        // Pasek HP strażnika (widoczny gdy jest ranny)
         if (hp < MAX_HP) {
-            int barW = 32;
-            int barH = 5;
-            int barX = ix;
-            int barY = iy - 12;
-            g2d.setColor(Color.BLACK);
-            g2d.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-            g2d.setColor(new Color(220, 45, 45));
-            g2d.fillRect(barX, barY, (int) (barW * (hp / (double) MAX_HP)), barH);
+            g2d.setColor(Color.BLACK); g2d.fillRect(ix - 1, iy - 13, 34, 7);
+            g2d.setColor(new Color(220, 45, 45)); g2d.fillRect(ix, iy - 12, (int) (32 * (hp / (double) MAX_HP)), 5);
         }
 
-        // Znacznik '?' (kamyk) lub czerwony '!' (MGS ALERT)
         if (combatAlert) {
             drawAlertMark(g2d);
         } else if (investigateTimer > 0.0) {
             g2d.setFont(new Font("Arial", Font.BOLD, 18));
-            g2d.setColor(Color.BLACK);
-            g2d.drawString("?", ix + size / 2 - 4, iy - 10);
-            g2d.setColor(Color.YELLOW);
-            g2d.drawString("?", ix + size / 2 - 5, iy - 11);
+            g2d.setColor(Color.BLACK); g2d.drawString("?", ix + size / 2 - 4, iy - 10);
+            g2d.setColor(Color.YELLOW); g2d.drawString("?", ix + size / 2 - 5, iy - 11);
         }
     }
 
     public void drawAlertMark(Graphics2D g2d) {
-        int ix = (int) Math.round(x);
-        int iy = (int) Math.round(y);
-        int markY = (hp < MAX_HP) ? iy - 16 : iy - 10;
-
-        g2d.setFont(new Font("Arial", Font.BOLD, 28));
-        g2d.setColor(Color.BLACK);
-        g2d.drawString("!", ix + size / 2 - 4, markY + 1);
-        g2d.setColor(new Color(255, 40, 40));
-        g2d.drawString("!", ix + size / 2 - 6, markY);
+        int cx = (int) Math.round(x + size / 2.0), topY = (int) Math.round(y) - 24;
+        g2d.setColor(Color.BLACK); g2d.fillRect(cx - 3, topY - 1, 7, 13); g2d.fillRect(cx - 3, topY + 14, 7, 6);
+        g2d.setColor(new Color(255, 45, 45)); g2d.fillRect(cx - 2, topY, 5, 11); g2d.fillRect(cx - 2, topY + 15, 5, 4);
     }
 
-    public Rectangle getHitbox() {
-        return new Rectangle((int) Math.round(x), (int) Math.round(y), size, size);
-    }
-
-    public boolean checkCollision(Player player) {
-        return getHitbox().intersects(player.getHitbox());
-    }
-
+    public boolean checkCollision(Player player) { return getHitbox().intersects(player.getHitbox()); }
+    public Rectangle getHitbox() { return new Rectangle((int) Math.round(x), (int) Math.round(y), size, size); }
     public double getCenterX() { return x + size / 2.0; }
     public double getCenterY() { return y + size / 2.0; }
 }
