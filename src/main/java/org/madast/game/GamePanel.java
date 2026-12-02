@@ -13,10 +13,6 @@ import java.awt.image.BufferedImage;
 import java.io.Serial;
 import java.util.List;
 
-/**
- * Główny komponent gry (JComponent): pętla Swing Timer, 6-pokojowa baza (3x2),
- * sterowanie klawiaturą i myszą (rzut kamykiem), wykrywanie przez strażników i kamery oraz HUD.
- */
 public class GamePanel extends JComponent implements ActionListener {
 
     @Serial
@@ -182,7 +178,7 @@ public class GamePanel extends JComponent implements ActionListener {
             if (activeDistraction.isFinished()) activeDistraction = null;
         }
 
-        // Ruch gracza (z normalizacją po skosie) i kolizje
+        // Ruch gracza i kolizje
         double dx = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0), dy = (downPressed ? 1 : 0) - (upPressed ? 1 : 0);
         if (dx != 0 || dy != 0) {
             double len = Math.hypot(dx, dy);

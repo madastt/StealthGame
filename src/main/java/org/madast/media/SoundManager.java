@@ -1,13 +1,14 @@
 package org.madast.media;
 
 import javax.sound.sampled.*;
-import java.io.ByteArrayInputStream;
+import java.io.BufferedInputStream;
 import java.io.InputStream;
 import java.util.EnumMap;
 import java.util.Map;
 
 /**
  * Odtwarza muzykę tła w pętli oraz równoległe efekty SFX z zasobów JAR (javax.sound.sampled.Clip).
+ * Wszystkie pliki są ujednolicane do jednego formatu PCM 44.1 kHz Stereo, aby uniknąć zmian brzmienia w sterowniku audio.
  */
 public class SoundManager {
 
@@ -20,60 +21,70 @@ public class SoundManager {
         Sfx(String path) { this.path = path; }
     }
 
+    private static final AudioFormat AUDIO_FORMAT = new AudioFormat(44100f, 16, 2, true, false);
+
     private final Map<Sfx, byte[]> sfxCache = new EnumMap<>(Sfx.class);
-    private final Clip backgroundClip;
+    private final byte[] backgroundData;
+    private Clip backgroundClip;
     private boolean backgroundOn, muted;
 
     public SoundManager() {
         for (Sfx s : Sfx.values()) {
-            byte[] data = loadBytes(s.path);
+            byte[] data = loadPcm(s.path);
             if (data != null) sfxCache.put(s, data);
         }
-        backgroundClip = openMusicClip();
+        backgroundData = loadPcm("/sounds/background.wav");
     }
 
-    private static byte[] loadBytes(String path) {
+    private static byte[] loadPcm(String path) {
         try (InputStream is = SoundManager.class.getResourceAsStream(path)) {
             if (is == null) { System.err.println("Brak zasobu audio: " + path); return null; }
-            return is.readAllBytes();
+            try (AudioInputStream raw = AudioSystem.getAudioInputStream(new BufferedInputStream(is));
+                 AudioInputStream pcm = AudioSystem.getAudioInputStream(AUDIO_FORMAT, raw)) {
+                return pcm.readAllBytes();
+            }
         } catch (Exception ex) {
             System.err.println("Błąd odczytu " + path + ": " + ex.getMessage());
             return null;
         }
     }
 
-    private static Clip openMusicClip() {
-        byte[] data = loadBytes("/sounds/background.wav");
-        if (data == null) return null;
-        try (AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(data))) {
-            Clip clip = AudioSystem.getClip();
-            clip.open(ais);
-            return clip;
-        } catch (Exception ex) {
-            System.err.println("Nie udało się otworzyć " + "/sounds/background.wav" + ": " + ex.getMessage());
-            return null;
+    private void closeBackgroundClip() {
+        if (backgroundClip != null) {
+            backgroundClip.stop();
+            backgroundClip.flush();
+            backgroundClip.close();
+            backgroundClip = null;
         }
     }
 
     public void startBackground() {
         backgroundOn = true;
-        if (!muted && backgroundClip != null) {
-            backgroundClip.stop();
-            backgroundClip.setFramePosition(0);
+        closeBackgroundClip();
+        if (muted || backgroundData == null) return;
+        try {
+            backgroundClip = AudioSystem.getClip();
+            backgroundClip.open(AUDIO_FORMAT, backgroundData, 0, backgroundData.length);
+            setVolume(backgroundClip, -10.0f);
             backgroundClip.loop(Clip.LOOP_CONTINUOUSLY);
+        } catch (Exception ex) {
+            System.err.println("Nie udało się uruchomić muzyki tła: " + ex.getMessage());
         }
     }
 
     public void stopBackground() {
         backgroundOn = false;
-        if (backgroundClip != null && backgroundClip.isRunning()) backgroundClip.stop();
+        closeBackgroundClip();
     }
 
     public void toggleMute() {
         muted = !muted;
-        if (backgroundClip == null) return;
-        if (muted && backgroundClip.isRunning()) backgroundClip.stop();
-        else if (!muted && backgroundOn && !backgroundClip.isRunning()) backgroundClip.loop(Clip.LOOP_CONTINUOUSLY);
+        if (muted) {
+            if (backgroundClip != null && backgroundClip.isRunning()) backgroundClip.stop();
+        } else if (backgroundOn) {
+            if (backgroundClip == null) startBackground();
+            else if (!backgroundClip.isRunning()) backgroundClip.loop(Clip.LOOP_CONTINUOUSLY);
+        }
     }
 
     public boolean isMuted() { return muted; }
@@ -82,14 +93,20 @@ public class SoundManager {
         byte[] data = muted ? null : sfxCache.get(sfx);
         if (data == null) return;
         try {
-            AudioInputStream ais = AudioSystem.getAudioInputStream(new ByteArrayInputStream(data));
             Clip clip = AudioSystem.getClip();
-            clip.open(ais);
-            ais.close();
+            clip.open(AUDIO_FORMAT, data, 0, data.length);
+            setVolume(clip, -8.0f);
             clip.addLineListener(e -> { if (e.getType() == LineEvent.Type.STOP) clip.close(); });
             clip.start();
         } catch (Exception ex) {
             System.err.println("Błąd efektu " + sfx.path + ": " + ex.getMessage());
+        }
+    }
+
+    private static void setVolume(Clip clip, float gainDb) {
+        if (clip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
+            FloatControl gain = (FloatControl) clip.getControl(FloatControl.Type.MASTER_GAIN);
+            gain.setValue(Math.max(gain.getMinimum(), Math.min(gain.getMaximum(), gainDb)));
         }
     }
 }
