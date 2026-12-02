@@ -83,12 +83,4 @@ public final class LevelData {
         cameras.get(roomIndex(1, 1)).add(new SecurityCamera(6 * TILE_SIZE + 32, 5 * TILE_SIZE + 54, -145.0, -35.0));
         return cameras;
     }
-
-    public static int[][] getReinforcementDoors(int roomX, int roomY) {
-        if (roomY == 0 && roomX == 0) return new int[][]{{12 * TILE_SIZE, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
-        if (roomY == 0) return new int[][]{{0, 2 * TILE_SIZE}, {6 * TILE_SIZE, 6 * TILE_SIZE}};
-        if (roomX == 0) return new int[][]{{6 * TILE_SIZE, 0}, {12 * TILE_SIZE, 2 * TILE_SIZE}};
-        if (roomX == 1) return new int[][]{{0, 2 * TILE_SIZE}, {12 * TILE_SIZE, 2 * TILE_SIZE}};
-        return new int[][]{{0, 2 * TILE_SIZE}, {0, 3 * TILE_SIZE}};
-    }
 }

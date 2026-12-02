@@ -11,37 +11,27 @@ import java.awt.event.*;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.Serial;
-import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 
 /**
- * Główny komponent gry (JComponent): pętla Swing Timer, 6-pokojowa baza Metal Gear (3x2),
- * sterowanie klawiaturą i myszą, walka, alarm MGS ALERT, kamery monitoringu, HUD oraz cutscenki.
+ * Główny komponent gry (JComponent): pętla Swing Timer, 6-pokojowa baza (3x2),
+ * sterowanie klawiaturą i myszą (rzut kamykiem), wykrywanie przez strażników i kamery oraz HUD.
  */
 public class GamePanel extends JComponent implements ActionListener {
 
     @Serial
     private static final long serialVersionUID = 1L;
 
-    private static final int TILE = LevelData.TILE_SIZE, START_X = 3 * TILE + 16, START_Y = 3 * TILE + 16, MAX_REINFORCEMENTS = 2;
-    private static final double ALERT_DURATION = 15.0, PISTOL_CD = 0.40, KNIFE_CD = 0.35, PEBBLE_CD = 2.5, PEBBLE_RANGE = 320.0, KNIFE_RANGE = 66.0;
+    private static final int TILE = LevelData.TILE_SIZE, START_X = 3 * TILE + 16, START_Y = 3 * TILE + 16;
+    private static final double PEBBLE_CD = 2.5, PEBBLE_RANGE = 320.0;
 
     private final SpriteManager sprites = new SpriteManager();
     private final SoundManager soundManager = new SoundManager();
-    private final IntroCutscene introCutscene = new IntroCutscene();
     private final Player player = new Player(START_X, START_Y);
-    private final List<Bullet> bullets = new ArrayList<>();
-    private final List<SlashEffect> slashEffects = new ArrayList<>();
 
-    private final Rectangle actionButtonRect = new Rectangle(296, 315, 240, 46);
+    private final Rectangle actionButtonRect = new Rectangle(296, 305, 240, 46);
     private final Rectangle muteButtonRect = new Rectangle(712, 6, 108, 24);
-    private final Rectangle[] slotRects = {
-            new Rectangle(14, 412, 148, 28), new Rectangle(170, 412, 128, 28), new Rectangle(306, 412, 148, 28)
-    };
     private final Rectangle keycardRect = new Rectangle(TILE + 16, 5 * TILE + 16, 32, 32);
-    private final Rectangle rationRect = new Rectangle(5 * TILE + 16, TILE + 16, 32, 32);
-    private final Rectangle ration2Rect = new Rectangle(11 * TILE + 16, 3 * TILE + 16, 32, 32);
     private final Rectangle itemRect = new Rectangle(11 * TILE + 16, 2 * TILE + 16, 32, 32);
     private final Rectangle exitRect = new Rectangle(3 * TILE, 3 * TILE, TILE, TILE);
 
@@ -50,14 +40,13 @@ public class GamePanel extends JComponent implements ActionListener {
     private List<List<Guard>> roomGuards;
     private List<List<SecurityCamera>> roomCameras;
 
-    private int roomX, roomY, bgAnimFrame, alertCount, guardsNeutralized, lastOffsetX, lastOffsetY;
+    private int roomX, roomY, bgAnimFrame, lastOffsetX, lastOffsetY;
     private long lastFrameTime = System.nanoTime();
-    private double worldAnimTime, bannerTimer, alertTimer, shootCooldown, knifeCooldown, pebbleCooldown, missionTimeSec;
+    private double worldAnimTime, bannerTimer, pebbleCooldown, missionTimeSec;
     private double lastScale = 1.0, mouseWorldX = -1, mouseWorldY = -1;
     private boolean upPressed, downPressed, leftPressed, rightPressed, mouseInPanel;
-    private boolean gameStarted, gameOver, hasKeycard, hasItem, rationTaken, ration2Taken, alertMode;
+    private boolean gameStarted, gameOver, gameWon, hasKeycard, hasItem;
     private String bannerMessage = "";
-    private WeaponType selectedWeapon = WeaponType.PISTOL;
     private Distraction activeDistraction;
 
     public GamePanel() {
@@ -92,50 +81,6 @@ public class GamePanel extends JComponent implements ActionListener {
     private List<Guard> currentGuards() { return roomGuards.get(LevelData.roomIndex(roomX, roomY)); }
     private List<SecurityCamera> currentCameras() { return roomCameras.get(LevelData.roomIndex(roomX, roomY)); }
 
-    private void onRoomChanged() {
-        clearAlertAndReinforcements();
-        clearProjectiles();
-        soundManager.play(Sfx.CLICK);
-        if (hasItem && roomX == 0 && roomY == 0) soundManager.startCrossfadeToWin();
-    }
-
-    private void clearProjectiles() { bullets.clear(); slashEffects.clear(); activeDistraction = null; }
-
-    private void clearAlertAndReinforcements() {
-        alertMode = false; alertTimer = 0.0; soundManager.setAlertMusic(false);
-        for (List<Guard> list : roomGuards) {
-            list.removeIf(Guard::isReinforcement);
-            for (Guard g : list) g.exitCombatAlert();
-        }
-    }
-
-    private void triggerAlert(double tx, double ty) {
-        if (!alertMode) {
-            alertCount++;
-            soundManager.play(Sfx.ALERT);
-            soundManager.setAlertMusic(true);
-            spawnReinforcements(tx, ty);
-        }
-        alertMode = true; alertTimer = ALERT_DURATION;
-        for (Guard g : currentGuards()) g.enterCombatAlert(tx, ty);
-    }
-
-    private void spawnReinforcements(double tx, double ty) {
-        List<Guard> guards = currentGuards();
-        int existing = (int) guards.stream().filter(Guard::isReinforcement).count();
-        if (existing >= MAX_REINFORCEMENTS) return;
-        int[][] doors = LevelData.getReinforcementDoors(roomX, roomY);
-        int first = Math.hypot(doors[0][0] - player.getX(), doors[0][1] - player.getY())
-                >= Math.hypot(doors[1][0] - player.getX(), doors[1][1] - player.getY()) ? 0 : 1;
-        int[] order = {first, 1 - first};
-        for (int i = 0; i < MAX_REINFORCEMENTS - existing; i++) {
-            int sx = doors[order[i]][0] + 16, sy = doors[order[i]][1] + 16;
-            Guard r = new Guard(sx, sy, sx, sy, true);
-            r.enterCombatAlert(tx, ty);
-            guards.add(r);
-        }
-    }
-
     // ==================== RYSOWANIE SCENY ====================
 
     @Override
@@ -152,18 +97,10 @@ public class GamePanel extends JComponent implements ActionListener {
         g2d.translate(lastOffsetX, lastOffsetY);
         g2d.scale(lastScale, lastScale);
 
-        if (introCutscene.isVictoryFlightPhase()) {
-            introCutscene.drawVictoryFlightScene(g2d, mapW, mapH, sprites, mouseWorldX, mouseWorldY, mouseInPanel);
-            drawMuteButton(g2d); return;
-        }
-        if (introCutscene.isSideViewPhase()) {
-            introCutscene.drawSideViewScene(g2d, mapW, mapH, sprites);
-            drawMuteButton(g2d); return;
-        }
-
         drawTileLayer(g2d, false);
 
-        if (hasItem && roomX == 0 && roomY == 0 && !introCutscene.isActive()) {
+        // Pulsujący sygnał ewakuacji na Lądowisku 'H'
+        if (hasItem && roomX == 0 && roomY == 0) {
             double pulse = 0.5 + 0.5 * Math.sin(worldAnimTime * 5.0);
             int pad = (int) Math.round(4 + pulse * 6);
             Stroke old = g2d.getStroke();
@@ -179,40 +116,26 @@ public class GamePanel extends JComponent implements ActionListener {
         drawTileLayer(g2d, true);
 
         if (!hasKeycard && roomX == 0 && roomY == 1) drawAnimatedPickup(g2d, sprites.getKeycardSprite(), keycardRect, "LV.1");
-        if (!rationTaken && roomX == 1 && roomY == 0) drawAnimatedPickup(g2d, sprites.getRationSprite(), rationRect, "RATION");
-        if (!ration2Taken && roomX == 2 && roomY == 1) drawAnimatedPickup(g2d, sprites.getRationSprite(), ration2Rect, "RATION");
         if (!hasItem && roomX == 2 && roomY == 0) drawAnimatedPickup(g2d, sprites.getItemSprite(), itemRect, "DANE");
 
         if (activeDistraction != null) activeDistraction.draw(g2d);
-        for (SlashEffect s : slashEffects) s.draw(g2d);
-        for (Bullet b : bullets) b.draw(g2d);
         for (SecurityCamera cam : currentCameras()) cam.draw(g2d);
-        if (gameStarted && !introCutscene.isActive() && !gameOver && mouseInPanel) drawWeaponReticle(g2d);
+        if (gameStarted && !gameOver && !gameWon && mouseInPanel) drawPebbleReticle(g2d);
 
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
         for (Guard guard : currentGuards()) guard.draw(g2d, sprites);
-        if (introCutscene.shouldShowPlayerOnHelipad()) player.draw(g2d, sprites);
+        player.draw(g2d, sprites);
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
-        if (introCutscene.isActive()) {
-            introCutscene.drawTopDownDropOverlay(g2d, mapW, mapH, sprites);
-            drawMuteButton(g2d); return;
-        }
-        if (alertMode && gameStarted && !gameOver) {
-            Stroke old = g2d.getStroke();
-            g2d.setStroke(new BasicStroke(6f));
-            g2d.setColor(new Color(255, 35, 35, (int) (45 + 35 * Math.sin(worldAnimTime * 7.0))));
-            g2d.drawRect(3, 39, mapW - 6, mapH - 42);
-            g2d.setStroke(old);
-        }
-
         drawHud(g2d, mapW);
-        if (gameStarted && !gameOver) {
-            drawWeaponBar(g2d);
-            if (bannerTimer > 0.0) drawStatusBanner(g2d, mapW);
-        }
+        if (gameStarted && !gameOver && !gameWon && bannerTimer > 0.0) drawStatusBanner(g2d, mapW);
         if (!gameStarted) drawStartScreen(g2d, mapW, mapH);
-        else if (gameOver) drawGameOverScreen(g2d, mapW, mapH);
+        else if (gameOver) drawEndScreen(g2d, mapW, mapH, "PRZEGRANA", Color.RED, "Zostales wykryty! Nacisnij R lub kliknij ponizej");
+        else if (gameWon) {
+            int s = (int) Math.round(missionTimeSec);
+            drawEndScreen(g2d, mapW, mapH, "WYGRANA!", new Color(90, 240, 140),
+                    String.format("Tajne Dane dostarczone! Czas: %02d:%02d", s / 60, s % 60));
+        }
         drawMuteButton(g2d);
     }
 
@@ -244,22 +167,12 @@ public class GamePanel extends JComponent implements ActionListener {
         worldAnimTime += dt;
         bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
 
-        if (!gameStarted || gameOver) { repaint(); return; }
-        soundManager.updateAudioFades(dt);
-
-        if (introCutscene.isActive()) {
-            if (introCutscene.update(dt)) finishIntroCutscene();
-            else soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
-            repaint(); return;
-        }
+        if (!gameStarted || gameOver || gameWon) { repaint(); return; }
 
         missionTimeSec += dt;
         bannerTimer = Math.max(0.0, bannerTimer - dt);
-        shootCooldown = Math.max(0.0, shootCooldown - dt);
-        knifeCooldown = Math.max(0.0, knifeCooldown - dt);
         pebbleCooldown = Math.max(0.0, pebbleCooldown - dt);
 
-        slashEffects.removeIf(s -> { s.update(dt); return s.isFinished(); });
         if (activeDistraction != null) {
             activeDistraction.update(dt);
             if (activeDistraction.consumeJustLanded()) {
@@ -269,6 +182,7 @@ public class GamePanel extends JComponent implements ActionListener {
             if (activeDistraction.isFinished()) activeDistraction = null;
         }
 
+        // Ruch gracza (z normalizacją po skosie) i kolizje
         double dx = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0), dy = (downPressed ? 1 : 0) - (upPressed ? 1 : 0);
         if (dx != 0 || dy != 0) {
             double len = Math.hypot(dx, dy);
@@ -279,37 +193,41 @@ public class GamePanel extends JComponent implements ActionListener {
         player.updateAnimation(dx, dy, dt);
         handleRoomTransitions();
 
+        // Przedmioty misji i wyjście 'H'
         Rectangle pRect = player.getHitbox();
-        if (checkMissionPickups(pRect)) return;
-        updateBulletsAndEntities(dt, step, pRect);
-
-        if (!player.isAlive()) {
-            gameOver = true;
-            soundManager.stopBackground();
-            soundManager.stopWinMusic();
-        }
-        repaint();
-    }
-
-    private boolean checkMissionPickups(Rectangle pRect) {
         if (!hasKeycard && roomX == 0 && roomY == 1 && pRect.intersects(keycardRect)) {
             hasKeycard = true; LevelData.unlockSecurityDoors(worldMaps); soundManager.play(Sfx.PICKUP);
             showBanner("ZDOBYTO KARTE LV.1 - DRZWI DO SERWEROWNI OTWARTE!", 3.5);
         }
-        if (!rationTaken && roomX == 1 && roomY == 0 && pRect.intersects(rationRect) && player.heal(40)) {
-            rationTaken = true; soundManager.play(Sfx.PICKUP); showBanner("UZYTO RACJI ZYWNOSCIOWEJ (+40 HP)!", 2.5);
-        }
-        if (!ration2Taken && roomX == 2 && roomY == 1 && pRect.intersects(ration2Rect) && player.heal(40)) {
-            ration2Taken = true; soundManager.play(Sfx.PICKUP); showBanner("UZYTO DODATKOWEJ RACJI (+40 HP)!", 2.5);
-        }
         if (!hasItem && roomX == 2 && roomY == 0 && pRect.intersects(itemRect)) {
             hasItem = true; soundManager.play(Sfx.PICKUP);
-            showBanner("ZDOBYTO TAJNE DANE! WROC NA LADOWISKO (H) PO HELIKOPTER IO-1!", 4.0);
+            showBanner("ZDOBYTO TAJNE DANE! WROC NA LADOWISKO (H)!", 4.0);
         }
         if (hasItem && roomX == 0 && roomY == 0 && pRect.intersects(exitRect)) {
-            startExtractionSequence(); return true;
+            gameWon = true; soundManager.stopBackground(); soundManager.play(Sfx.PICKUP);
+            repaint(); return;
         }
-        return false;
+
+        // Kamery i strażnicy: wykrycie lub kolizja = koniec gry
+        for (SecurityCamera cam : currentCameras()) {
+            cam.update(dt);
+            if (cam.canSeePlayer(player, currentMap, TILE)) { triggerGameOver(); break; }
+        }
+        if (!gameOver) {
+            for (Guard g : currentGuards()) {
+                g.update(step, currentMap, TILE);
+                if (g.canSeePlayer(player, currentMap, TILE) || g.checkCollision(player)) {
+                    g.setAlerted(); triggerGameOver(); break;
+                }
+            }
+        }
+        repaint();
+    }
+
+    private void triggerGameOver() {
+        gameOver = true;
+        soundManager.stopBackground();
+        soundManager.play(Sfx.ALERT);
     }
 
     private void handleRoomTransitions() {
@@ -326,113 +244,19 @@ public class GamePanel extends JComponent implements ActionListener {
         }
     }
 
-    private void switchRoom() { currentMap = worldMaps[roomY][roomX]; onRoomChanged(); }
-
-    private void updateBulletsAndEntities(double dt, double step, Rectangle pRect) {
-        List<Guard> guards = currentGuards();
-        List<SecurityCamera> cameras = currentCameras();
-
-        Iterator<Bullet> it = bullets.iterator();
-        while (it.hasNext()) {
-            Bullet b = it.next();
-            b.update(dt, currentMap, TILE);
-            if (!b.isActive()) { it.remove(); continue; }
-            if (b.isFromPlayer()) {
-                for (Guard g : guards) {
-                    if (g.isAlive() && b.getHitbox().intersects(g.getHitbox())) {
-                        g.takeDamage(b.getDamage()); b.deactivate(); soundManager.play(Sfx.HURT); break;
-                    }
-                }
-                if (b.isActive()) {
-                    for (SecurityCamera cam : cameras) {
-                        if (cam.isAlive() && b.getHitbox().intersects(cam.getHitbox())) {
-                            cam.destroy(); b.deactivate(); soundManager.play(Sfx.HURT);
-                            showBanner("ZNISZCZONO KAMERE MONITORINGU!", 2.0); break;
-                        }
-                    }
-                }
-            } else if (b.getHitbox().intersects(pRect)) {
-                player.takeDamage(b.getDamage()); b.deactivate(); soundManager.play(Sfx.HURT);
-            }
-            if (!b.isActive()) it.remove();
-        }
-        removeDeadGuards(guards);
-
-        boolean spotted = false;
-        for (SecurityCamera cam : cameras) {
-            cam.update(dt);
-            if (cam.canSeePlayer(player, currentMap, TILE)) { spotted = true; triggerAlert(player.getCenterX(), player.getCenterY()); }
-        }
-        for (Guard g : new ArrayList<>(guards)) {
-            g.update(step, player, currentMap, TILE, bullets, soundManager);
-            boolean sees = g.canSeePlayer(player, currentMap, TILE), touches = g.checkCollision(player);
-            if (sees) spotted = true;
-            if (sees || touches) triggerAlert(player.getCenterX(), player.getCenterY());
-            if (touches && player.canTakeContactDamage()) {
-                player.takeDamage(20); player.triggerContactDamageCooldown(); soundManager.play(Sfx.HURT);
-            }
-        }
-        if (alertMode) {
-            if (spotted) { alertTimer = ALERT_DURATION; for (Guard g : guards) g.updateLastKnownPosition(player.getCenterX(), player.getCenterY()); }
-            else if ((alertTimer -= dt) <= 0.0) {
-                alertMode = false; alertTimer = 0.0; soundManager.setAlertMusic(false);
-                guards.removeIf(Guard::isReinforcement);
-                for (Guard g : guards) g.exitCombatAlert();
-            }
-        }
+    private void switchRoom() {
+        currentMap = worldMaps[roomY][roomX];
+        activeDistraction = null;
+        soundManager.play(Sfx.CLICK);
     }
 
-    private void removeDeadGuards(List<Guard> guards) {
-        for (Guard g : guards) if (!g.isAlive()) guardsNeutralized++;
-        guards.removeIf(g -> !g.isAlive());
-    }
-
-    // ==================== WALKA I STEROWANIE ====================
-
-    private void useSelectedWeapon() {
-        double px = player.getCenterX(), py = player.getCenterY();
-        if (selectedWeapon == WeaponType.PISTOL) {
-            if (shootCooldown > 0.0) return;
-            if (player.consumeAmmo()) {
-                bullets.add(new Bullet(px, py, mouseWorldX, mouseWorldY, true, 100));
-                soundManager.play(Sfx.GUNSHOT); shootCooldown = PISTOL_CD; triggerAlert(px, py);
-            } else soundManager.play(Sfx.CLICK);
-        } else if (selectedWeapon == WeaponType.KNIFE) {
-            if (knifeCooldown > 0.0) return;
-            double angle = Math.toDegrees(Math.atan2(mouseWorldY - py, mouseWorldX - px));
-            slashEffects.add(new SlashEffect(px, py, angle, 46));
-            soundManager.play(Sfx.KNIFE); knifeCooldown = KNIFE_CD;
-            int dmg = alertMode ? 50 : 100;
-            for (Guard g : currentGuards()) {
-                if (!g.isAlive()) continue;
-                double dx = g.getCenterX() - px, dy = g.getCenterY() - py, dist = Math.hypot(dx, dy);
-                if (dist <= KNIFE_RANGE && (Math.abs(Vision.normalizeAngle(Math.toDegrees(Math.atan2(dy, dx)) - angle)) <= 75.0 || dist <= 34.0)) {
-                    g.takeDamage(dmg); soundManager.play(Sfx.HURT);
-                }
-            }
-            removeDeadGuards(currentGuards());
-        } else if (pebbleCooldown <= 0.0 && canThrowTo(mouseWorldX, mouseWorldY)) {
-            activeDistraction = new Distraction(px, py, mouseWorldX, mouseWorldY);
-            pebbleCooldown = PEBBLE_CD;
-        }
-    }
+    // ==================== STEROWANIE (KLAWIATURA I MYSZ) ====================
 
     private void onKeyPressed(int c) {
         if (c == KeyEvent.VK_M) { soundManager.toggleMute(); repaint(); return; }
         if (!gameStarted && (c == KeyEvent.VK_ENTER || c == KeyEvent.VK_SPACE)) { startGame(); return; }
-        if (introCutscene.isVictoryFlightPhase()) {
-            if (c == KeyEvent.VK_R || (introCutscene.isReplayButtonReady() && (c == KeyEvent.VK_ENTER || c == KeyEvent.VK_SPACE))) resetGame();
-            return;
-        }
-        if (introCutscene.isActive()) {
-            if (c == KeyEvent.VK_SPACE || c == KeyEvent.VK_ENTER || c == KeyEvent.VK_ESCAPE) finishActiveCutscene();
-            return;
-        }
-        if (c == KeyEvent.VK_1) selectWeapon(WeaponType.PISTOL);
-        else if (c == KeyEvent.VK_2) selectWeapon(WeaponType.KNIFE);
-        else if (c == KeyEvent.VK_3) selectWeapon(WeaponType.PEBBLE);
+        if ((gameOver || gameWon) && c == KeyEvent.VK_R) { resetGame(); return; }
         setMoveKey(c, true);
-        if (c == KeyEvent.VK_R && gameOver) resetGame();
     }
 
     private void setMoveKey(int c, boolean pressed) {
@@ -442,7 +266,6 @@ public class GamePanel extends JComponent implements ActionListener {
         if (c == KeyEvent.VK_D || c == KeyEvent.VK_RIGHT) rightPressed = pressed;
     }
 
-    private void selectWeapon(WeaponType type) { selectedWeapon = type; soundManager.play(Sfx.CLICK); }
     private void updateMousePos(MouseEvent e) { mouseWorldX = (e.getX() - lastOffsetX) / lastScale; mouseWorldY = (e.getY() - lastOffsetY) / lastScale; }
 
     private boolean canThrowTo(double wx, double wy) {
@@ -458,96 +281,45 @@ public class GamePanel extends JComponent implements ActionListener {
         if (!SwingUtilities.isLeftMouseButton(e)) return;
         if (muteButtonRect.contains(mouseWorldX, mouseWorldY)) { soundManager.toggleMute(); repaint(); return; }
         if (!gameStarted) { if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) startGame(); return; }
-        if (introCutscene.isVictoryFlightPhase()) {
-            if (introCutscene.isReplayButtonReady() && introCutscene.getReplayButtonRect().contains(mouseWorldX, mouseWorldY)) resetGame();
-            return;
+        if (gameOver || gameWon) { if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) resetGame(); return; }
+        if (mouseWorldY >= 38 && pebbleCooldown <= 0.0 && canThrowTo(mouseWorldX, mouseWorldY)) {
+            activeDistraction = new Distraction(player.getCenterX(), player.getCenterY(), mouseWorldX, mouseWorldY);
+            pebbleCooldown = PEBBLE_CD;
         }
-        if (introCutscene.isActive()) { finishActiveCutscene(); return; }
-        if (gameOver) { if (actionButtonRect.contains(mouseWorldX, mouseWorldY)) resetGame(); return; }
-
-        WeaponType[] types = WeaponType.values();
-        for (int i = 0; i < slotRects.length; i++) if (slotRects[i].contains(mouseWorldX, mouseWorldY)) { selectWeapon(types[i]); return; }
-        if (mouseWorldY >= 38) useSelectedWeapon();
     }
 
-    // ==================== PRZEPŁYW MISJI I CUTSCENEK ====================
-
-    private void startGame() { gameStarted = true; player.resetState(START_X, START_Y); launchIntro(); }
-
-    private void launchIntro() {
+    private void startGame() {
+        gameStarted = true;
+        player.resetState(START_X, START_Y);
         lastFrameTime = System.nanoTime();
         soundManager.play(Sfx.CLICK);
-        introCutscene.start();
-        soundManager.startIntroAudio();
-        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
-        repaint();
-    }
-
-    private void finishActiveCutscene() {
-        if (introCutscene.isExtractionMode()) {
-            introCutscene.skipToVictoryFlight();
-            soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
-            repaint();
-        } else finishIntroCutscene();
-    }
-
-    private void finishIntroCutscene() {
-        introCutscene.skip();
-        soundManager.stopIntroAudio(); soundManager.startBackground();
-        clearInputs(); lastFrameTime = System.nanoTime();
-        showBanner("INFILTRACJA: ZDOBADZ KARTE LV.1 W KOSZARACH (NA DOL)", 3.5);
-        repaint();
-    }
-
-    private void startExtractionSequence() {
-        clearAlertAndReinforcements(); clearProjectiles(); clearInputs();
-        player.setX(START_X); player.setY(START_Y); lastFrameTime = System.nanoTime();
-        introCutscene.startExtraction(missionTimeSec, alertCount, guardsNeutralized, player.getHp());
-        soundManager.startExtractionAudio();
-        soundManager.setIntroAudioMix(introCutscene.getIntroMusicLevel(), introCutscene.getHelicopterLevel());
+        soundManager.startBackground();
+        showBanner("MISJA: ZDOBADZ KARTE LV.1 W KOSZARACH (NA DOL)", 3.5);
         repaint();
     }
 
     private void resetGame() {
-        introCutscene.skip(); soundManager.stopBackground(); soundManager.stopIntroAudio();
-        gameOver = hasKeycard = hasItem = rationTaken = ration2Taken = alertMode = false;
-        missionTimeSec = bannerTimer = alertTimer = shootCooldown = knifeCooldown = pebbleCooldown = 0.0;
-        alertCount = guardsNeutralized = 0;
-        selectedWeapon = WeaponType.PISTOL;
-        clearProjectiles(); clearInputs();
+        gameOver = gameWon = hasKeycard = hasItem = false;
+        missionTimeSec = bannerTimer = pebbleCooldown = 0.0;
+        activeDistraction = null;
+        upPressed = downPressed = leftPressed = rightPressed = false;
         player.resetState(START_X, START_Y);
         loadLevelState();
-        launchIntro();
+        startGame();
     }
 
-    private void clearInputs() { upPressed = downPressed = leftPressed = rightPressed = false; }
+    // ==================== HUD, CELOWNIK I EKRANY ====================
 
-    // ==================== HUD, EKRANY I CELOWNIK ====================
-
-    private void drawWeaponReticle(Graphics2D g2d) {
+    private void drawPebbleReticle(Graphics2D g2d) {
         if (mouseWorldY < 38) return;
-        for (Rectangle r : slotRects) if (r.contains(mouseWorldX, mouseWorldY)) return;
         int mx = (int) Math.round(mouseWorldX), my = (int) Math.round(mouseWorldY);
+        Color c = !canThrowTo(mouseWorldX, mouseWorldY) ? new Color(220, 70, 70, 150)
+                : pebbleCooldown > 0.0 ? new Color(240, 190, 60, 160) : new Color(80, 235, 160, 190);
         Stroke old = g2d.getStroke();
         g2d.setStroke(new BasicStroke(2f));
-
-        if (selectedWeapon == WeaponType.KNIFE) {
-            int px = (int) Math.round(player.getCenterX()), py = (int) Math.round(player.getCenterY()), r = (int) KNIFE_RANGE;
-            g2d.setColor(new Color(140, 235, 255, 70)); g2d.drawOval(px - r, py - r, r * 2, r * 2);
-            double a = Math.atan2(mouseWorldY - py, mouseWorldX - px);
-            g2d.setColor(new Color(190, 245, 255, 200));
-            g2d.drawLine(px, py, (int) Math.round(px + Math.cos(a) * 44), (int) Math.round(py + Math.sin(a) * 44));
-        } else {
-            boolean pistol = selectedWeapon == WeaponType.PISTOL;
-            Color c = pistol
-                    ? (player.getAmmo() > 0 ? new Color(255, 225, 90, 210) : new Color(220, 65, 65, 180))
-                    : (!canThrowTo(mouseWorldX, mouseWorldY) ? new Color(220, 70, 70, 150)
-                        : pebbleCooldown > 0.0 ? new Color(240, 190, 60, 160) : new Color(80, 235, 160, 190));
-            int rad = pistol ? 9 : 10, gap = pistol ? 5 : 6;
-            g2d.setColor(c); g2d.drawOval(mx - rad, my - rad, rad * 2, rad * 2);
-            g2d.drawLine(mx - 14, my, mx - gap, my); g2d.drawLine(mx + gap, my, mx + 14, my);
-            g2d.drawLine(mx, my - 14, mx, my - gap); g2d.drawLine(mx, my + gap, mx, my + 14);
-        }
+        g2d.setColor(c); g2d.drawOval(mx - 10, my - 10, 20, 20);
+        g2d.drawLine(mx - 14, my, mx - 6, my); g2d.drawLine(mx + 6, my, mx + 14, my);
+        g2d.drawLine(mx, my - 14, mx, my - 6); g2d.drawLine(mx, my + 6, mx, my + 14);
         g2d.setStroke(old);
     }
 
@@ -579,56 +351,17 @@ public class GamePanel extends JComponent implements ActionListener {
 
     private void drawHud(Graphics2D g2d, int mapW) {
         g2d.setColor(new Color(0, 0, 0, 195)); g2d.fillRect(0, 0, mapW, 36);
-        double hpRatio = player.getHp() / (double) Player.MAX_HP;
-        g2d.setColor(new Color(45, 45, 52)); g2d.fillRect(12, 9, 104, 18);
-        g2d.setColor(hpRatio > 0.5 ? new Color(55, 205, 95) : hpRatio > 0.25 ? new Color(235, 180, 40) : new Color(225, 55, 55));
-        g2d.fillRect(12, 9, (int) (104 * hpRatio), 18);
-        g2d.setColor(Color.WHITE); g2d.drawRect(12, 9, 104, 18);
-        g2d.setFont(new Font("Arial", Font.BOLD, 11)); g2d.drawString("HP " + player.getHp() + "/" + Player.MAX_HP, 30, 22);
-
         g2d.setFont(new Font("Arial", Font.BOLD, 13));
         String room = LevelData.getRoomName(roomX, roomY);
-        g2d.setColor(new Color(145, 225, 255)); g2d.drawString(room, 128, 22);
+        g2d.setColor(new Color(145, 225, 255)); g2d.drawString(room, 16, 22);
         String goal = !hasKeycard ? "| Cel: Karta LV.1 (Koszary)"
                 : !hasItem ? "| Cel: Tajne Dane (Serwerownia)" : "| Cel: Ewakuacja na Ladowisku (H)!";
         g2d.setColor(hasItem ? new Color(110, 245, 145) : Color.WHITE);
-        g2d.drawString(goal, 140 + g2d.getFontMetrics().stringWidth(room), 22);
+        g2d.drawString(goal, 28 + g2d.getFontMetrics().stringWidth(room), 22);
 
-        if (alertMode) {
-            boolean flash = ((int) (worldAnimTime * 5.0) % 2 == 0);
-            drawRoundBox(g2d, 538, 6, 160, 24, 8, flash ? new Color(215, 35, 35) : new Color(150, 20, 20), new Color(255, 220, 120));
-            drawCenteredInRect(g2d, new Rectangle(538, 6, 160, 24), String.format("! ALERT  %.1fs !", Math.max(0.0, alertTimer)),
-                    new Font("Arial", Font.BOLD, 13), Color.WHITE);
-        }
-    }
-
-    private void drawWeaponBar(Graphics2D g2d) {
-        String[] labels = {
-                "[1] PISTOLET " + player.getAmmo() + "/" + Player.MAX_AMMO,
-                alertMode ? "[2] NOZ (2 ciosy)" : "[2] NOZ (cichy)",
-                pebbleCooldown <= 0.0 ? "[3] KAMYK" : String.format("[3] KAMYK %.1fs", pebbleCooldown)
-        };
-        Color[] accents = {
-                player.getAmmo() > 0 ? new Color(245, 200, 75) : new Color(180, 80, 80),
-                new Color(130, 230, 255), new Color(110, 240, 170)
-        };
-        WeaponType[] types = WeaponType.values();
-        for (int i = 0; i < 3; i++) {
-            Rectangle r = slotRects[i];
-            boolean act = selectedWeapon == types[i], hov = mouseInPanel && r.contains(mouseWorldX, mouseWorldY);
-            Stroke old = g2d.getStroke();
-            g2d.setStroke(new BasicStroke(act ? 2.2f : 1.0f));
-            drawRoundBox(g2d, r.x, r.y, r.width, r.height, 8,
-                    act ? new Color(35, 50, 68, 225) : hov ? new Color(35, 40, 50, 210) : new Color(15, 18, 24, 185),
-                    act ? accents[i] : new Color(110, 120, 135));
-            g2d.setStroke(old);
-            drawCenteredInRect(g2d, r, labels[i], new Font("Arial", Font.BOLD, 12), act ? Color.WHITE : new Color(195, 205, 215));
-        }
-        if (hasKeycard) {
-            Rectangle kr = new Rectangle(466, 412, 96, 28);
-            drawRoundBox(g2d, kr.x, kr.y, kr.width, kr.height, 8, new Color(20, 48, 70, 215), new Color(75, 210, 255));
-            drawCenteredInRect(g2d, kr, "KARTA LV.1", new Font("Arial", Font.BOLD, 12), Color.WHITE);
-        }
+        String pebble = pebbleCooldown <= 0.0 ? "LPM: KAMYK GOTOWY" : String.format("KAMYK: %.1fs", pebbleCooldown);
+        g2d.setColor(pebbleCooldown <= 0.0 ? new Color(110, 240, 170) : new Color(240, 190, 70));
+        g2d.drawString(pebble, 540, 22);
     }
 
     private void drawMuteButton(Graphics2D g2d) {
@@ -636,39 +369,36 @@ public class GamePanel extends JComponent implements ActionListener {
         Color fill = muted ? (hov ? new Color(185, 65, 65) : new Color(145, 45, 45))
                 : (hov ? new Color(65, 130, 195) : new Color(45, 95, 145));
         drawRoundBox(g2d, muteButtonRect.x, muteButtonRect.y, muteButtonRect.width, muteButtonRect.height, 8, fill, new Color(220, 230, 240));
-        drawCenteredInRect(g2d, muteButtonRect, muted ? "AUDIO: OFF [M]" : "AUDIO: ON [M]", new Font("Arial", Font.BOLD, 12), Color.WHITE);
+        drawCenteredInRect(g2d, muteButtonRect, muted ? "AUDIO: OFF [M]" : "AUDIO: ON [M]", new Font("Arial", Font.BOLD, 12));
     }
 
     private void drawStartScreen(Graphics2D g2d, int mapW, int mapH) {
         g2d.setColor(new Color(0, 0, 0, 215)); g2d.fillRect(0, 0, mapW, mapH);
         g2d.setFont(new Font("Arial", Font.BOLD, 42)); g2d.setColor(new Color(90, 235, 140));
-        drawCenteredText(g2d, "STEALTH GAME", mapW, 95);
+        drawCenteredText(g2d, "STEALTH GAME", mapW, 105);
         g2d.setFont(new Font("Arial", Font.PLAIN, 16));
         String[] lines = {
-                "WSAD / Strzalki - ruch   |   M - wyciszenie dzwieku",
-                "[1] Pistolet (6 nabojow, glosny - wlacza ALERT!)   |   [2] Noz (cichy z bliska)",
-                "[3] Kamyk (odwraca uwage straznikow)   |   LPM - uzycie wybranego przedmiotu",
-                "Uwazaj na kamery! W Magazynie i Punkcie Medycznym znajdziesz Racje (+40 HP).",
-                "Misja: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Ewakuacja (Ladowisko H)",
-                "Wykrycie uruchamia ALERT (15s) i wzywa posilki - ukryj sie za skrzyniami lub zmien pokoj!"
+                "WSAD / Strzalki - ruch w 4 kierunkach   |   M - wyciszenie dzwieku",
+                "LPM (mysz) - rzut kamykiem, aby odwrocic uwage straznikow",
+                "Uwazaj na straznikow i kamery - wykrycie konczy gre!",
+                "Cel: 1. Karta LV.1 (Koszary) -> 2. Tajne Dane (Serwerownia) -> 3. Ladowisko (H)"
         };
-        Color[] colors = {Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, new Color(255, 225, 110), new Color(165, 215, 255)};
-        int[] ys = {140, 168, 196, 226, 260, 288};
+        Color[] colors = {Color.WHITE, Color.WHITE, new Color(255, 145, 130), new Color(255, 225, 110)};
+        int[] ys = {160, 192, 224, 260};
         for (int i = 0; i < lines.length; i++) { g2d.setColor(colors[i]); drawCenteredText(g2d, lines[i], mapW, ys[i]); }
         drawButton(g2d, actionButtonRect, "GRAJ", new Color(45, 175, 95), new Color(65, 210, 120));
     }
 
-    private void drawGameOverScreen(Graphics2D g2d, int mapW, int mapH) {
-        g2d.setColor(new Color(0, 0, 0, 175)); g2d.fillRect(0, 0, mapW, mapH);
-        g2d.setFont(new Font("Arial", Font.BOLD, 44)); g2d.setColor(Color.RED); drawCenteredText(g2d, "PRZEGRANA", mapW, 195);
-        g2d.setFont(new Font("Arial", Font.PLAIN, 18)); g2d.setColor(Color.WHITE);
-        drawCenteredText(g2d, "Straciles cale HP! Nacisnij R lub kliknij ponizej", mapW, 248);
+    private void drawEndScreen(Graphics2D g2d, int mapW, int mapH, String title, Color titleColor, String subtitle) {
+        g2d.setColor(new Color(0, 0, 0, 185)); g2d.fillRect(0, 0, mapW, mapH);
+        g2d.setFont(new Font("Arial", Font.BOLD, 44)); g2d.setColor(titleColor); drawCenteredText(g2d, title, mapW, 190);
+        g2d.setFont(new Font("Arial", Font.PLAIN, 18)); g2d.setColor(Color.WHITE); drawCenteredText(g2d, subtitle, mapW, 245);
         drawButton(g2d, actionButtonRect, "ZAGRAJ PONOWNIE", new Color(60, 120, 200), new Color(85, 150, 235));
     }
 
     private void drawButton(Graphics2D g2d, Rectangle r, String label, Color normal, Color hover) {
         drawRoundBox(g2d, r.x, r.y, r.width, r.height, 14, mouseInPanel && r.contains(mouseWorldX, mouseWorldY) ? hover : normal, Color.WHITE);
-        drawCenteredInRect(g2d, r, label, new Font("Arial", Font.BOLD, 19), Color.WHITE);
+        drawCenteredInRect(g2d, r, label, new Font("Arial", Font.BOLD, 19));
     }
 
     private static void drawRoundBox(Graphics2D g2d, int x, int y, int w, int h, int arc, Color fill, Color border) {
@@ -676,8 +406,8 @@ public class GamePanel extends JComponent implements ActionListener {
         g2d.setColor(border); g2d.drawRoundRect(x, y, w, h, arc, arc);
     }
 
-    private static void drawCenteredInRect(Graphics2D g2d, Rectangle r, String text, Font font, Color color) {
-        g2d.setFont(font); g2d.setColor(color);
+    private static void drawCenteredInRect(Graphics2D g2d, Rectangle r, String text, Font font) {
+        g2d.setFont(font); g2d.setColor(Color.WHITE);
         FontMetrics fm = g2d.getFontMetrics();
         g2d.drawString(text, r.x + (r.width - fm.stringWidth(text)) / 2, r.y + (r.height + fm.getAscent() - fm.getDescent()) / 2);
     }

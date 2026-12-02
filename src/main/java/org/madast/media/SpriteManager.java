@@ -13,12 +13,11 @@ import java.net.URL;
 public class SpriteManager {
 
     public static final int SPRITE_SIZE = 32, CHARACTER_SPRITE_SIZE = 64, WALK_FRAME_COUNT = 4;
-    private static final int HELI_W = 280, HELI_H = 120;
 
-    private final BufferedImage playerSheet, guardSheet, tileset, heliTopSprite, nightBg, dawnBg;
+    private final BufferedImage playerSheet, guardSheet, tileset;
     private final BufferedImage floorTile, wallTile, itemSprite, crateTile, helipadAsphaltTile,
-            helipadHTile, lockedDoorTile, openDoorTile, keycardSprite, rationSprite;
-    private final BufferedImage[] floorVentFrames, serverFrames, heliSideFrames;
+            helipadHTile, lockedDoorTile, openDoorTile, keycardSprite;
+    private final BufferedImage[] floorVentFrames, serverFrames;
 
     public SpriteManager() {
         playerSheet = loadImage("/sprites/player_sheet.png");
@@ -36,16 +35,6 @@ public class SpriteManager {
         lockedDoorTile = cutTile(1, 3);
         openDoorTile = cutTile(2, 3);
         keycardSprite = cutTile(0, 4);
-        rationSprite = cutTile(1, 4);
-
-        BufferedImage heliSheet = loadImage("/sprites/helicopter_sheet.png");
-        heliSideFrames = new BufferedImage[]{
-                heliSheet.getSubimage(0, 0, HELI_W, HELI_H),
-                heliSheet.getSubimage(HELI_W, 0, HELI_W, HELI_H)
-        };
-        heliTopSprite = heliSheet.getSubimage(0, HELI_H, HELI_W, HELI_H);
-        nightBg = loadImage("/sprites/night_bg.png");
-        dawnBg = loadImage("/sprites/dawn_bg.png");
     }
 
     private static BufferedImage loadImage(String path) {
@@ -81,9 +70,4 @@ public class SpriteManager {
     public BufferedImage getLockedDoorTile() { return lockedDoorTile; }
     public BufferedImage getOpenDoorTile() { return openDoorTile; }
     public BufferedImage getKeycardSprite() { return keycardSprite; }
-    public BufferedImage getRationSprite() { return rationSprite; }
-    public BufferedImage getHeliSideFrame(int frame) { return heliSideFrames[Math.floorMod(frame, heliSideFrames.length)]; }
-    public BufferedImage getHeliTopSprite() { return heliTopSprite; }
-    public BufferedImage getNightBg() { return nightBg; }
-    public BufferedImage getDawnBg() { return dawnBg; }
 }
