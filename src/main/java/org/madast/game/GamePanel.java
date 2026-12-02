@@ -300,11 +300,11 @@ public class GamePanel extends JComponent implements ActionListener {
             rationTaken = true; soundManager.play(Sfx.PICKUP); showBanner("UZYTO RACJI ZYWNOSCIOWEJ (+40 HP)!", 2.5);
         }
         if (!ration2Taken && roomX == 2 && roomY == 1 && pRect.intersects(ration2Rect) && player.heal(40)) {
-            ration2Taken = true; soundManager.play(Sfx.PICKUP); showBanner("UZYTO DODATKOWEJ RACJI (+40 HP)!", 2.5);
+            ration2Taken = true; soundManager.play(Sfx.PICKUP); showBanner("UZYTO RACJI ZYWNOSCIOWEJ (+40 HP)!", 2.5);
         }
         if (!hasItem && roomX == 2 && roomY == 0 && pRect.intersects(itemRect)) {
             hasItem = true; soundManager.play(Sfx.PICKUP);
-            showBanner("ZDOBYTO TAJNE DANE! WROC NA LADOWISKO (H) PO HELIKOPTER IO-1!", 4.0);
+            showBanner("ZDOBYTO TAJNE DANE! WROC NA LADOWISKO (H) PO HELIKOPTER", 4.0);
         }
         if (hasItem && roomX == 0 && roomY == 0 && pRect.intersects(exitRect)) {
             startExtractionSequence(); return true;

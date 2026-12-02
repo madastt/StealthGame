@@ -7,9 +7,6 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.URL;
 
-/**
- * Wczytuje arkusze grafik z zasobów JAR i wycina pojedyncze klatki metodą getSubimage().
- */
 public class SpriteManager {
 
     public static final int SPRITE_SIZE = 32, CHARACTER_SPRITE_SIZE = 64, WALK_FRAME_COUNT = 4;
