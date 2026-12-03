@@ -37,7 +37,6 @@ public class GamePanel extends JComponent implements ActionListener {
     private List<List<SecurityCamera>> roomCameras;
 
     private int roomX, roomY, bgAnimFrame, lastOffsetX, lastOffsetY;
-    private long lastFrameTime = System.nanoTime();
     private double worldAnimTime, bannerTimer, pebbleCooldown, missionTimeSec;
     private double lastScale = 1.0, mouseWorldX = -1, mouseWorldY = -1;
     private boolean upPressed, downPressed, leftPressed, rightPressed, mouseInPanel;
@@ -157,9 +156,7 @@ public class GamePanel extends JComponent implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        long now = System.nanoTime();
-        double dt = Math.min(0.05, (now - lastFrameTime) / 1_000_000_000.0), step = dt * 60.0;
-        lastFrameTime = now;
+        double dt = 1.0 / 60.0, step = 1.0;
         worldAnimTime += dt;
         bgAnimFrame = (int) (worldAnimTime / 0.55) % 2;
 
@@ -287,7 +284,6 @@ public class GamePanel extends JComponent implements ActionListener {
     private void startGame() {
         gameStarted = true;
         player.resetState(START_X, START_Y);
-        lastFrameTime = System.nanoTime();
         soundManager.play(Sfx.CLICK);
         soundManager.startBackground();
         showBanner("MISJA: ZDOBADZ KARTE LV.1 W KOSZARACH (NA DOL)", 3.5);
